@@ -12,7 +12,8 @@ from unittest import mock
 from wasmtime import Config, Engine, Instance, Module, Store, WasmtimeError, wat2wasm
 
 import sentinel.tools as tools
-from sentinel.tools import analyze
+from sentinel.scenarios import SCENARIOS
+from sentinel.tools import analyze, analyze_wasm
 
 
 class TestAnalyzeComputation(unittest.TestCase):
@@ -211,8 +212,8 @@ class TestWasmSandbox(unittest.TestCase):
             mock.patch.object(tools, "Store", side_effect=spy_store),
             mock.patch.object(tools, "Instance", side_effect=spy_instance),
         ):
-            r1 = analyze([1.0, 2.0, 3.0], 1.5)
-            r2 = analyze([10.0, 20.0], 15.0)
+            r1 = analyze_wasm([1.0, 2.0, 3.0], 1.5)
+            r2 = analyze_wasm([10.0, 20.0], 15.0)
 
         self.assertEqual(len(created_stores), 2)
         self.assertIsNot(created_stores[0], created_stores[1])
@@ -224,7 +225,40 @@ class TestWasmSandbox(unittest.TestCase):
     def test_fuel_budget_enforced(self) -> None:
         with mock.patch.object(tools, "FUEL_BUDGET", 5):
             with self.assertRaises(RuntimeError):
-                analyze([1.0, 2.0, 3.0, 4.0, 5.0], 2.0)
+                analyze_wasm([1.0, 2.0, 3.0, 4.0, 5.0], 2.0)
+
+    def test_trusted_python_uses_zero_wasm_sandboxes(self) -> None:
+        with mock.patch.object(tools, "_execute_in_fresh_sandbox") as spy:
+            result = analyze([40.0, 85.0, 95.0, 80.0, 91.0], 80.0)
+        spy.assert_not_called()
+        self.assertEqual(result["peak"], 95.0)
+        self.assertEqual(result["breaches"], 3)
+        self.assertAlmostEqual(result["mean"], 78.2, places=12)
+
+    def test_golden_boundary_and_extreme_parity_against_wasm(self) -> None:
+        cases = [
+            ("spec_sustained", [40.0, 85.0, 95.0, 80.0, 91.0], 80.0),
+            ("single_eq", [42.5], 42.5),
+            ("strict_boundary", [10.0, 10.0, 10.000001, 9.999999], 10.0),
+            ("all_negative", [-10.0, -5.0, -20.0], -8.0),
+            ("signed_zero", [-0.0, 0.0], 0.0),
+            ("neumaier_cancellation", [1e16, 1.0, -1e16], 0.0),
+            ("extreme_overflow", [1e308, 1e308], 0.0),
+            ("extreme_subnormal", [1e-308, 2e-308, 3e-308], 1.5e-308),
+            ("max_len", [float(i) for i in range(tools.MAX_SERIES_LENGTH)], 100.0),
+        ]
+        for sc in SCENARIOS:
+            cases.append((f"scenario_{sc['id']}", sc["series"], sc["threshold"]))
+        for name, series, threshold in cases:
+            with self.subTest(case=name):
+                py_res = analyze(series, threshold)
+                wasm_res = analyze_wasm(series, threshold)
+                self.assertEqual(py_res["peak"], wasm_res["peak"])
+                self.assertEqual(py_res["breaches"], wasm_res["breaches"])
+                self.assertTrue(
+                    math.isclose(py_res["mean"], wasm_res["mean"], rel_tol=1e-12, abs_tol=1e-12),
+                    f"{py_res['mean']} != {wasm_res['mean']}",
+                )
 
     def test_real_math_executes_directly_inside_wasm(self) -> None:
         store, _, instance = self._instantiate_direct()

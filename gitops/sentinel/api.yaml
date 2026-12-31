@@ -65,6 +65,11 @@ spec:
             - {name: TABLE, value: "${table}"}
             - {name: MODEL_NAME, value: nemotron}
             - {name: MODEL_URL, value: "http://nemotron:8000/v1"}
+            - {name: DIAGNOSTIC_SANDBOX_ENABLED, value: "true"}
+            - {name: BROKER_URL, value: "http://sentinel-broker:8090"}
+            - name: BROKER_TOKEN
+              valueFrom:
+                secretKeyRef: {name: sentinel-broker-auth, key: token, optional: true}
           readinessProbe:
             httpGet: {path: /live, port: 8080}
             timeoutSeconds: 5

@@ -79,6 +79,7 @@ export default function Dashboard() {
   const [historyReportId, setHistoryReportId] = useState(null);
 
   // Submission & polling states
+  const [diagnosticKind, setDiagnosticKind] = useState('');
   const [startingScenarioId, setStartingScenarioId] = useState(null);
   const [startError, setStartError] = useState('');
   const [pollErrors, setPollErrors] = useState({});
@@ -365,7 +366,7 @@ export default function Dashboard() {
       setStartingScenarioId(scenarioId);
 
       try {
-        const created = await createInvestigation(scenarioId);
+        const created = await createInvestigation(scenarioId, diagnosticKind);
         if (!mountedRef.current) return;
 
         let initialReport = null;
@@ -393,7 +394,7 @@ export default function Dashboard() {
         if (mountedRef.current) setStartingScenarioId(null);
       }
     },
-    [startingScenarioId]
+    [startingScenarioId, diagnosticKind]
   );
 
   const handleSelectScenario = (id) => {
@@ -559,6 +560,22 @@ export default function Dashboard() {
 
                       <div className="detail-cta">
                         <div className="detail-cta-row">
+                          <select
+                            aria-label="Extended gVisor diagnostic"
+                            className="btn btn-secondary"
+                            value={diagnosticKind}
+                            onChange={(e) => setDiagnosticKind(e.target.value)}
+                            disabled={Boolean(startingScenarioId)}
+                            title={
+                              status?.diagnostics_enabled
+                                ? 'Optionally run Nemotron-proposed Python inside a one-shot gVisor sandbox'
+                                : 'Extended gVisor diagnostics are currently disabled on the server (requests record skipped)'
+                            }
+                          >
+                            <option value="">Baseline only</option>
+                            <option value="sustained_breach">gVisor: Sustained breach</option>
+                            <option value="event_counts">gVisor: Event counts</option>
+                          </select>
                           {sourceMode === 'live' ? (
                             <button
                               type="button"

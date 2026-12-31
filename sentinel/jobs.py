@@ -50,10 +50,14 @@ class Job:
     report: dict
     scenario: dict
     evidence: list
+    diagnostic: str | None = None
 
 
 class InvestigationStore:
-    def enqueue(self, report, scenario, evidence):
+    def enqueue(self, report, scenario, evidence, diagnostic=None):
+        job_payload = {"scenario": scenario, "evidence": evidence}
+        if diagnostic is not None:
+            job_payload["diagnostic"] = diagnostic
         self.dynamo.put_item(
             TableName=self.settings.table,
             ConditionExpression="attribute_not_exists(id)",
@@ -66,7 +70,7 @@ class InvestigationStore:
                 "history_order": {"S": f'{report["created"]}#{report["id"]}'},
                 "queue_partition": {"S": "jobs"},
                 "available_at": {"N": str(now_ms())},
-                "job_input": {"S": json_text({"scenario": scenario, "evidence": evidence})},
+                "job_input": {"S": json_text(job_payload)},
             },
         )
 
@@ -136,7 +140,14 @@ class InvestigationStore:
             field: previous[field] for field in ("id", "scenario", "source", "created", "status", "model")
         }
         report["steps"] = previous["steps"][:1]
-        return Job(lease, report, **json.loads(attributes["job_input"]["S"]))
+        job_input = json.loads(attributes["job_input"]["S"])
+        return Job(
+            lease,
+            report,
+            scenario=job_input["scenario"],
+            evidence=job_input["evidence"],
+            diagnostic=job_input.get("diagnostic"),
+        )
 
     def renew(self, lease):
         self._leased_update(

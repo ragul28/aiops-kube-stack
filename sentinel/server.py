@@ -10,6 +10,7 @@ import logging
 import os
 from pathlib import Path
 import re
+from typing import Literal
 from uuid import UUID, uuid4
 
 import boto3
@@ -33,6 +34,18 @@ from sentinel.jobs import (
 from sentinel.live_aws import LiveTelemetry
 from sentinel.scenarios import EVIDENCE, RUNBOOKS, SCENARIOS
 from sentinel.access import protect
+from sentinel.diagnostics import (
+    END_TO_END_TIMEOUT_SECONDS,
+    POLICY_VERSION,
+    AuditRecord,
+    DiagnosticValidationError,
+    build_snapshot,
+    canonical_json,
+    deterministic_attempt_id,
+    sha256_digest,
+    validate_proposal,
+    verify_result,
+)
 from sentinel.tools import analyze
 
 LOGGER = logging.getLogger(__name__)
@@ -58,6 +71,9 @@ class Settings:
     model_url: str
     model_name: str
     cluster: str = ""
+    diagnostic_enabled: bool = False
+    broker_url: str = ""
+    broker_token: str = ""
 
     @classmethod
     def from_env(cls):
@@ -70,7 +86,47 @@ class Settings:
             model_url=os.getenv("MODEL_URL", "http://nemotron:8000/v1"),
             model_name=os.getenv("MODEL_NAME", "nemotron"),
             cluster=os.getenv("CLUSTER_NAME", ""),
+            diagnostic_enabled=os.getenv("DIAGNOSTIC_SANDBOX_ENABLED", "false").strip().lower() == "true",
+            broker_url=os.getenv("BROKER_URL", "").strip(),
+            broker_token=os.getenv("BROKER_TOKEN", "").strip(),
         )
+
+
+class BrokerClient:
+    """Scoped HTTP client from API to the isolated Sandbox Broker."""
+
+    def __init__(self, base_url: str, token: str) -> None:
+        self.base_url = base_url.rstrip("/")
+        self.token = token
+        self.client = httpx.Client(
+            base_url=self.base_url,
+            timeout=httpx.Timeout(END_TO_END_TIMEOUT_SECONDS + 15, connect=5.0),
+            trust_env=False,
+        )
+
+    def execute(self, investigation_id: str, attempt: int, kind: str, source: str, snapshot: dict) -> dict:
+        resp = self.client.post(
+            "/v1/attempts",
+            headers={"Authorization": f"Bearer {self.token}"},
+            json={
+                "investigation_id": investigation_id,
+                "attempt": attempt,
+                "kind": kind,
+                "source": source,
+                "snapshot": snapshot,
+            },
+        )
+        if resp.status_code == 429:
+            return {"status": "rejected", "reason_code": "concurrency_limited", "cleanup_status": "none", "duration_ms": 0, "overhead_ms": 0, "runner_digest": "none"}
+        if resp.status_code == 503:
+            return {"status": "rejected", "reason_code": "runtime_unavailable", "cleanup_status": "none", "duration_ms": 0, "overhead_ms": 0, "runner_digest": "none"}
+        if resp.status_code == 400:
+            return {"status": "rejected", "reason_code": "broker_validation_rejected", "cleanup_status": "none", "duration_ms": 0, "overhead_ms": 0, "runner_digest": "none"}
+        resp.raise_for_status()
+        return resp.json()
+
+    def close(self) -> None:
+        self.client.close()
 
 
 class Storage(InvestigationStore):
@@ -239,7 +295,7 @@ class Nemotron:
             "type": "function",
             "function": {
                 "name": ANALYSIS_TOOL,
-                "description": "Calculate peak, mean and threshold breaches for this synthetic scenario in WebAssembly.",
+                "description": "Calculate peak, mean and threshold breaches for this telemetry series.",
                 "parameters": parameters,
             },
         }
@@ -265,7 +321,49 @@ class Nemotron:
             self.structured(messages, "analysis_tool", decision, 768, validate)
             return "structured"
 
-    def summarize(self, messages, evidence, citations, analysis):
+    def propose_diagnostic(self, kind, snapshot):
+        allowed_ids = [ev["id"] for ev in snapshot["events"]]
+        schema = object_schema(
+            {
+                "kind": {"type": "string", "enum": [kind]},
+                "source": {"type": "string"},
+                "evidence_ids": {"type": "array", "items": {"type": "string", "enum": sorted(allowed_ids)}},
+            }
+        )
+        task_desc = (
+            "Write a Python function `def diagnose(snapshot):` returning "
+            "`{'kind': 'sustained_breach', 'breaches': int, 'longest_run': int, "
+            "'start_index': int|None, 'end_index': int|None, 'evidence_ids': [...]}` "
+            "counting values strictly greater than snapshot['threshold'] and the zero-based "
+            "start/end indices of the longest consecutive run."
+            if kind == "sustained_breach"
+            else "Write a Python function `def diagnose(snapshot):` returning "
+            "`{'kind': 'event_counts', 'total_events': int, 'counts': {code: int}, 'evidence_ids': [...]}` "
+            "counting snapshot['events'] by each event's `code`."
+        )
+        messages = [
+            {
+                "role": "system",
+                "content": (
+                    "You propose pure Python diagnostic code to run inside a zero-network gVisor sandbox. "
+                    "Use only stdlib imports from json, math, statistics, collections, itertools. "
+                    "Never use open, os, sys, subprocess, socket, eval, exec, or dunder attributes."
+                ),
+            },
+            {
+                "role": "user",
+                "content": f"Snapshot schema: {json_text({'sample_count': len(snapshot['samples']), 'threshold': snapshot['threshold'], 'events': snapshot['events']})}. {task_desc}",
+            },
+        ]
+        return self.structured(
+            messages,
+            "diagnostic_proposal",
+            schema,
+            1024,
+            lambda prop: validate_proposal(prop, kind, set(allowed_ids)),
+        )
+
+    def summarize(self, messages, evidence, citations, analysis, diagnostic=None):
         evidence_ids = {item["id"] for item in evidence}
         citation_ids = {item["id"] for item in citations}
         schema = object_schema(
@@ -294,9 +392,14 @@ class Nemotron:
                     raise ModelError("The model returned missing or unknown grounding references.")
             return report
 
+        extra_diag = (
+            f" Verified isolated diagnostic result: {json_text(diagnostic)}."
+            if diagnostic is not None
+            else ""
+        )
         messages = prompt_with(
             messages,
-            f"The {ANALYSIS_TOOL} WebAssembly result is {json_text(analysis)}. "
+            f"The {ANALYSIS_TOOL} trusted analysis result is {json_text(analysis)}.{extra_diag} "
             "Now explain the most probable cause or operational status using this result, the supplied "
             "observations and the retrieved runbooks. Qualify an inference when the evidence does not "
             "establish a root cause. Give one to five short suggested checks for a human operator. "
@@ -331,7 +434,190 @@ def add_step(report, label, detail):
     report["steps"].append({"label": label, "detail": detail, "at": utc_now()})
 
 
-def investigate(storage, model, job):
+def _run_extended_diagnostic(storage, model, job, broker, settings):
+    """Execute optional isolated gVisor diagnostic with independent trusted verification."""
+    kind = job.diagnostic
+    actor = "reviewer"
+    try:
+        snapshot = build_snapshot(job.scenario, job.evidence)
+    except DiagnosticValidationError as exc:
+        rec = AuditRecord(
+            investigation_id=job.report["id"],
+            attempt=job.lease.attempt,
+            attempt_id=deterministic_attempt_id(job.report["id"], job.lease.attempt, "invalid"),
+            kind=kind,
+            actor=actor,
+            status="rejected",
+            reason_code=exc.reason_code,
+            input_digest="none",
+            source_digest="none",
+            runner_digest="none",
+            policy_version=POLICY_VERSION,
+            duration_ms=0,
+            overhead_ms=0,
+            cleanup_status="none",
+        )
+        return rec.to_dict(), None
+
+    snap_json = canonical_json(snapshot)
+    input_digest = sha256_digest(snap_json)
+    attempt_id = deterministic_attempt_id(job.report["id"], job.lease.attempt, input_digest)
+
+    if not settings or not settings.diagnostic_enabled or broker is None:
+        rec = AuditRecord(
+            investigation_id=job.report["id"],
+            attempt=job.lease.attempt,
+            attempt_id=attempt_id,
+            kind=kind,
+            actor=actor,
+            status="skipped",
+            reason_code="feature_disabled",
+            input_digest=input_digest,
+            source_digest="none",
+            runner_digest="none",
+            policy_version=POLICY_VERSION,
+            duration_ms=0,
+            overhead_ms=0,
+            cleanup_status="none",
+        )
+        return rec.to_dict(), None
+
+    try:
+        proposal = model.propose_diagnostic(kind, snapshot)
+    except DiagnosticValidationError as exc:
+        rec = AuditRecord(
+            investigation_id=job.report["id"],
+            attempt=job.lease.attempt,
+            attempt_id=attempt_id,
+            kind=kind,
+            actor=actor,
+            status="rejected",
+            reason_code=exc.reason_code,
+            input_digest=input_digest,
+            source_digest="none",
+            runner_digest="none",
+            policy_version=POLICY_VERSION,
+            duration_ms=0,
+            overhead_ms=0,
+            cleanup_status="none",
+        )
+        return rec.to_dict(), None
+    except Exception:
+        LOGGER.warning("Diagnostic proposal generation failed for %s", job.report["id"])
+        rec = AuditRecord(
+            investigation_id=job.report["id"],
+            attempt=job.lease.attempt,
+            attempt_id=attempt_id,
+            kind=kind,
+            actor=actor,
+            status="failed",
+            reason_code="proposal_error",
+            input_digest=input_digest,
+            source_digest="none",
+            runner_digest="none",
+            policy_version=POLICY_VERSION,
+            duration_ms=0,
+            overhead_ms=0,
+            cleanup_status="none",
+        )
+        return rec.to_dict(), None
+
+    source_digest = sha256_digest(proposal["source"])
+    storage.renew(job.lease)
+    try:
+        outcome = broker.execute(job.report["id"], job.lease.attempt, kind, proposal["source"], snapshot)
+    except Exception:
+        LOGGER.warning("Sandbox broker invocation failed for %s", attempt_id)
+        rec = AuditRecord(
+            investigation_id=job.report["id"],
+            attempt=job.lease.attempt,
+            attempt_id=attempt_id,
+            kind=kind,
+            actor=actor,
+            status="failed",
+            reason_code="broker_unreachable",
+            input_digest=input_digest,
+            source_digest=source_digest,
+            runner_digest="none",
+            policy_version=POLICY_VERSION,
+            duration_ms=0,
+            overhead_ms=0,
+            cleanup_status="unknown",
+        )
+        return rec.to_dict(), None
+
+    # Fence stale worker before accepting sandbox output
+    storage.renew(job.lease)
+    b_status = str(outcome.get("status") or "failed")
+    reason_code = str(outcome.get("reason_code") or "execution_error")
+    duration_ms = int(outcome.get("duration_ms") or 0)
+    overhead_ms = int(outcome.get("overhead_ms") or 0)
+    runner_digest = str(outcome.get("runner_digest") or "none")
+    cleanup_status = str(outcome.get("cleanup_status") or "unknown")
+
+    if b_status != "completed" or outcome.get("result") is None:
+        mapped = b_status if b_status in ("rejected", "timed_out", "failed", "skipped") else "failed"
+        rec = AuditRecord(
+            investigation_id=job.report["id"],
+            attempt=job.lease.attempt,
+            attempt_id=attempt_id,
+            kind=kind,
+            actor=actor,
+            status=mapped,
+            reason_code=reason_code,
+            input_digest=input_digest,
+            source_digest=source_digest,
+            runner_digest=runner_digest,
+            policy_version=POLICY_VERSION,
+            duration_ms=duration_ms,
+            overhead_ms=overhead_ms,
+            cleanup_status=cleanup_status,
+        )
+        return rec.to_dict(), None
+
+    try:
+        verified = verify_result(kind, snapshot, outcome["result"])
+    except DiagnosticValidationError as exc:
+        rec = AuditRecord(
+            investigation_id=job.report["id"],
+            attempt=job.lease.attempt,
+            attempt_id=attempt_id,
+            kind=kind,
+            actor=actor,
+            status="rejected",
+            reason_code=exc.reason_code,
+            input_digest=input_digest,
+            source_digest=source_digest,
+            runner_digest=runner_digest,
+            policy_version=POLICY_VERSION,
+            duration_ms=duration_ms,
+            overhead_ms=overhead_ms,
+            cleanup_status=cleanup_status,
+        )
+        return rec.to_dict(), None
+
+    rec = AuditRecord(
+        investigation_id=job.report["id"],
+        attempt=job.lease.attempt,
+        attempt_id=attempt_id,
+        kind=kind,
+        actor=actor,
+        status="verified",
+        reason_code="ok",
+        input_digest=input_digest,
+        source_digest=source_digest,
+        runner_digest=runner_digest,
+        policy_version=POLICY_VERSION,
+        duration_ms=duration_ms,
+        overhead_ms=overhead_ms,
+        cleanup_status=cleanup_status,
+        verified_result=verified,
+        evidence_ids=tuple(verified.get("evidence_ids") or ()),
+    )
+    return rec.to_dict(), verified
+
+
+def investigate(storage, model, job, broker=None, settings=None):
     report, scenario, evidence = job.report, job.scenario, job.evidence
     if job.lease.attempt > 1:
         add_step(report, "Investigation resumed", "Restarted analysis after the previous worker lease expired.")
@@ -363,14 +649,40 @@ def investigate(storage, model, job):
         add_step(report, stage, f"{model.name} requested {ANALYSIS_TOOL} ({protocol} tool call).")
         storage.save(report, job.lease)
 
-        stage = "WebAssembly analysis"
+        stage = "Baseline analysis"
         analysis = analyze(scenario["series"], scenario["threshold"])
         report["analysis"] = analysis
         add_step(report, stage, f"Calculated peak, mean and breaches across {len(scenario['series'])} samples.")
         storage.save(report, job.lease)
 
+        verified_diagnostic = None
+        if job.diagnostic:
+            stage = "Isolated diagnostic"
+            audit_dict, verified_diagnostic = _run_extended_diagnostic(storage, model, job, broker, settings)
+            report["diagnostic"] = audit_dict
+            LOGGER.info(
+                "Diagnostic audit investigation=%s attempt=%s status=%s reason=%s duration_ms=%s overhead_ms=%s cleanup=%s",
+                audit_dict["investigation_id"],
+                audit_dict["attempt_id"],
+                audit_dict["status"],
+                audit_dict["reason_code"],
+                audit_dict["duration_ms"],
+                audit_dict["overhead_ms"],
+                audit_dict["cleanup_status"],
+            )
+            add_step(
+                report,
+                stage,
+                f"Diagnostic {audit_dict['kind']} finished with status {audit_dict['status']} ({audit_dict['reason_code']}).",
+            )
+            storage.save(report, job.lease)
+
         stage = "Nemotron report"
-        summary = model.summarize(messages, evidence, citations, analysis)
+        summary = (
+            model.summarize(messages, evidence, citations, analysis, diagnostic=verified_diagnostic)
+            if verified_diagnostic is not None
+            else model.summarize(messages, evidence, citations, analysis)
+        )
         add_step(report, stage, f"{model.name} generated a report grounded in evidence and retrieved runbooks.")
         grounding = {"evidence_ids": summary["evidence_ids"], "citation_ids": summary["citation_ids"]}
 
@@ -407,9 +719,10 @@ def investigate(storage, model, job):
 class InvestigationRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     scenario: str
+    diagnostic: Literal["sustained_breach", "event_counts"] | None = None
 
 
-def create_app(settings=None, storage=None, model=None, telemetry=None):
+def create_app(settings=None, storage=None, model=None, telemetry=None, broker=None):
     settings = settings or Settings.from_env()
 
     @asynccontextmanager
@@ -418,6 +731,15 @@ def create_app(settings=None, storage=None, model=None, telemetry=None):
         state.storage = storage
         state.telemetry = telemetry
         state.model = model if model is not None else Nemotron(settings)
+        state.broker = (
+            broker
+            if broker is not None
+            else (
+                BrokerClient(settings.broker_url, settings.broker_token)
+                if settings.diagnostic_enabled and settings.broker_url and settings.broker_token
+                else None
+            )
+        )
         state.ready = False
         workers = ThreadPoolExecutor(max_workers=MAX_JOBS, thread_name_prefix="investigation")
         active = set()
@@ -456,7 +778,9 @@ def create_app(settings=None, storage=None, model=None, telemetry=None):
         async def run_job(job):
             heartbeat = asyncio.create_task(renew_lease(job))
             try:
-                await asyncio.get_running_loop().run_in_executor(workers, investigate, state.storage, state.model, job)
+                await asyncio.get_running_loop().run_in_executor(
+                    workers, investigate, state.storage, state.model, job, state.broker, settings
+                )
             except LeaseLost:
                 LOGGER.info("Worker lost lease for investigation %s", job.lease.report_id)
             except Exception:
@@ -500,6 +824,8 @@ def create_app(settings=None, storage=None, model=None, telemetry=None):
             await asyncio.gather(*active)
             await asyncio.to_thread(workers.shutdown)
             state.model.close()
+            if state.broker is not None and hasattr(state.broker, "close"):
+                state.broker.close()
 
     app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     app.mount("/_next", StaticFiles(directory=STATIC / "_next", check_dir=False), name="assets")
@@ -545,7 +871,12 @@ def create_app(settings=None, storage=None, model=None, telemetry=None):
 
     @app.get("/api/status")
     def status():
-        return {"model": settings.model_name, "ready": app.state.ready, "region": settings.region}
+        return {
+            "model": settings.model_name,
+            "ready": app.state.ready,
+            "region": settings.region,
+            "diagnostics_enabled": bool(settings.diagnostic_enabled and app.state.broker is not None),
+        }
 
     @app.get("/api/cloud/overview")
     def cloud_overview(refresh: bool = False):
@@ -620,7 +951,10 @@ def create_app(settings=None, storage=None, model=None, telemetry=None):
         )
         add_step(report, "Investigation started", accepted_msg)
         try:
-            state.storage.enqueue(report, scenario, evidence)
+            if request.diagnostic is not None:
+                state.storage.enqueue(report, scenario, evidence, diagnostic=request.diagnostic)
+            else:
+                state.storage.enqueue(report, scenario, evidence)
         except Exception:
             LOGGER.exception("Could not enqueue an investigation")
             raise HTTPException(503, "Could not queue the investigation.") from None

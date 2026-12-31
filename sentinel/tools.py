@@ -219,6 +219,8 @@ __all__ = [
     "OUTPUT_OFFSET",
     "WAT_SOURCE",
     "analyze",
+    "analyze_python",
+    "analyze_wasm",
 ]
 
 
@@ -338,8 +340,51 @@ def _execute_in_fresh_sandbox(
     }
 
 
+def _neumaier_sum(values: Iterable[float]) -> float:
+    total = 0.0
+    comp = 0.0
+    for val in values:
+        t = total + val
+        if abs(total) >= abs(val):
+            comp += (total - t) + val
+        else:
+            comp += (val - t) + total
+        total = t
+    return total + comp
+
+
+def analyze_python(series: Iterable[float], threshold: float) -> dict[str, float | int]:
+    """Pure trusted Python analyzer matching legacy WASM semantics exactly."""
+    validated_threshold = _validate_number(threshold, "threshold")
+    values = _validate_series(series)
+    count = len(values)
+    peak = max(values)
+    breaches = sum(1 for val in values if val > validated_threshold)
+    mean = _neumaier_sum(values) / float(count)
+    if not math.isfinite(mean):
+        mean = _neumaier_sum(val / float(count) for val in values)
+    if not (math.isfinite(peak) and math.isfinite(mean)):
+        raise RuntimeError("Analyzer produced non-finite statistical output")
+    return {
+        "peak": float(peak),
+        "mean": float(mean),
+        "breaches": int(breaches),
+    }
+
+
+def analyze_wasm(series: Iterable[float], threshold: float) -> dict[str, float | int]:
+    """Legacy WebAssembly analyzer retained for parity regression testing."""
+    validated_threshold = _validate_number(threshold, "threshold")
+    validated_series = _validate_series(series)
+    return _execute_in_fresh_sandbox(
+        validated_series,
+        validated_threshold,
+        fuel_budget=FUEL_BUDGET,
+    )
+
+
 def analyze(series: Iterable[float], threshold: float) -> dict[str, float | int]:
-    """Analyze a sensor series inside a fresh, fuel- and memory-capped WASM sandbox.
+    """Analyze a sensor series in trusted Python (starts zero sandbox pods).
 
     Args:
         series: Non-empty ordered iterable of finite real numbers.
@@ -349,10 +394,4 @@ def analyze(series: Iterable[float], threshold: float) -> dict[str, float | int]
         Dictionary with keys ``"peak"`` (float), ``"mean"`` (float), and
         ``"breaches"`` (int).
     """
-    validated_threshold = _validate_number(threshold, "threshold")
-    validated_series = _validate_series(series)
-    return _execute_in_fresh_sandbox(
-        validated_series,
-        validated_threshold,
-        fuel_budget=FUEL_BUDGET,
-    )
+    return analyze_python(series, threshold)

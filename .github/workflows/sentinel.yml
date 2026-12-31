@@ -2,7 +2,7 @@ name: SentinelOps
 on:
   push:
     branches: [main]
-    paths: ['web/**', 'sentinel/**', 'gitops/**', 'infra/**', '.github/workflows/sentinel.yml', '.dockerignore']
+    paths: ['web/**', 'sentinel/**', 'sandbox-runner/**', 'gitops/**', 'infra/**', '.github/workflows/sentinel.yml', '.dockerignore']
   pull_request:
   workflow_dispatch:
 permissions:
@@ -21,17 +21,24 @@ jobs:
       - run: |
           pip install -r sentinel/requirements.txt
           python -m unittest discover -s sentinel -t . -v
+          python -m unittest discover -s sandbox-runner -t sandbox-runner -v
           kubectl kustomize gitops/sentinel > "$RUNNER_TEMP/resources.yaml"
-          helm lint infra/gitops/bootstrap
+          helm lint --strict infra/gitops/bootstrap
+          helm lint --strict infra/gitops/karpenter-pools
           docker build -f sentinel/Dockerfile -t sentinel:verified .
-          docker run --rm --entrypoint python sentinel:verified -c "import sentinel.server"
+          docker run --rm --entrypoint python sentinel:verified -c "import sentinel.server, sentinel.broker"
           docker run --rm --entrypoint python sentinel:verified -c "from sentinel.server import STATIC; assert (STATIC/'index.html').is_file() and (STATIC/'_next/static').is_dir()"
           docker save sentinel:verified -o "$RUNNER_TEMP/sentinel.tar"
+          docker build -f sandbox-runner/Dockerfile -t sandbox-runner:verified .
+          docker run --rm --entrypoint python3 sandbox-runner:verified -c "import ast; ast.parse(open('/app/launcher.py').read())"
+          docker save sandbox-runner:verified -o "$RUNNER_TEMP/sandbox-runner.tar"
       - if: github.event_name != 'pull_request'
         uses: actions/upload-artifact@v4
         with:
           name: sentinel-${{ github.sha }}
-          path: ${{ runner.temp }}/sentinel.tar
+          path: |
+            ${{ runner.temp }}/sentinel.tar
+            ${{ runner.temp }}/sandbox-runner.tar
           retention-days: 1
   publish:
     needs: verify
@@ -42,6 +49,7 @@ jobs:
       contents: read
     outputs:
       digest: ${{ steps.push.outputs.digest }}
+      runner_digest: ${{ steps.push.outputs.runner_digest }}
     steps:
       - uses: actions/download-artifact@v4
         with:
@@ -65,6 +73,14 @@ jobs:
           digest=$(aws ecr describe-images --repository-name "$REPOSITORY" --image-ids "imageTag=$tag" --query 'imageDetails[0].imageDigest' --output text)
           [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
+
+          docker load -i sandbox-runner.tar
+          runner_tag="runner-$GITHUB_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          docker tag sandbox-runner:verified "$registry/$REPOSITORY:$runner_tag"
+          docker push "$registry/$REPOSITORY:$runner_tag"
+          runner_digest=$(aws ecr describe-images --repository-name "$REPOSITORY" --image-ids "imageTag=$runner_tag" --query 'imageDetails[0].imageDigest' --output text)
+          [[ "$runner_digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          echo "runner_digest=$runner_digest" >> "$GITHUB_OUTPUT"
   promote:
     needs: publish
     runs-on: ubuntu-latest
@@ -72,17 +88,22 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v4
-      - name: Record the immutable digest for Flux
+      - name: Record the immutable digests for Flux
         env:
           DIGEST: ${{ needs.publish.outputs.digest }}
+          RUNNER_DIGEST: ${{ needs.publish.outputs.runner_digest }}
         run: |
           set -euo pipefail
           [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
-          sed -i -E "s/@sha256:[0-9a-f]{64}/@$DIGEST/" gitops/sentinel/api.yaml
+          [[ "$RUNNER_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
+          sed -i -E "s|image: \$\{registry\}@sha256:[0-9a-f]{64}|image: \${registry}@$DIGEST|" gitops/sentinel/api.yaml gitops/sentinel/broker.yaml
+          sed -i -E "s|RUNNER_IMAGE, value: \"\$\{registry\}@sha256:[0-9a-f]{64}\"|RUNNER_IMAGE, value: \"\${registry}@$RUNNER_DIGEST\"|" gitops/sentinel/broker.yaml
           grep -q "@$DIGEST" gitops/sentinel/api.yaml
+          grep -q "@$DIGEST" gitops/sentinel/broker.yaml
+          grep -q "@$RUNNER_DIGEST" gitops/sentinel/broker.yaml
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add gitops/sentinel/api.yaml
+          git add gitops/sentinel/api.yaml gitops/sentinel/broker.yaml
           git diff --cached --quiet && exit 0
           git commit -m "Deploy SentinelOps ${GITHUB_SHA:0:8}"
           git push origin HEAD:main

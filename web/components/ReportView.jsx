@@ -46,6 +46,7 @@ export default function ReportView({
   const citations = Array.isArray(report.citations) ? report.citations : [];
   const actions = Array.isArray(report.actions) ? report.actions.filter(Boolean) : [];
   const analysis = report.analysis && typeof report.analysis === 'object' ? report.analysis : null;
+  const diagnostic = report.diagnostic && typeof report.diagnostic === 'object' ? report.diagnostic : null;
 
   const hasAnalysis =
     analysis &&
@@ -260,6 +261,70 @@ export default function ReportView({
               </span>
             </div>
           </div>
+        </section>
+      ) : null}
+
+      {/* Extended Isolated Diagnostic (gVisor Sandbox) */}
+      {diagnostic ? (
+        <section className="report-section" aria-label="Isolated diagnostic">
+          <div className="report-section-head">
+            <h3 className="report-section-title">Isolated diagnostic</h3>
+            <span className="mono text-muted report-section-sub">
+              {diagnostic.question || diagnostic.kind} · {diagnostic.status}
+              {diagnostic.reason_code && diagnostic.reason_code !== 'ok' ? ` (${diagnostic.reason_code})` : ''}
+            </span>
+          </div>
+          <div className="metric-strip metric-strip--3">
+            <div className="metric-cell">
+              <span className="metric-label">Verification status</span>
+              <span
+                className={`mono metric-value ${
+                  diagnostic.status === 'verified'
+                    ? ''
+                    : diagnostic.status === 'skipped'
+                      ? 'text-muted'
+                      : 'text-danger'
+                }`}
+              >
+                {diagnostic.status}
+              </span>
+            </div>
+            <div className="metric-cell">
+              <span className="metric-label">Execution / Overhead</span>
+              <span className="mono metric-value">
+                {`${Number(diagnostic.duration_ms || 0)}ms / ${Number(diagnostic.overhead_ms || 0)}ms`}
+              </span>
+            </div>
+            <div className="metric-cell">
+              <span className="metric-label">Cleanup &amp; Policy</span>
+              <span className="mono metric-value">
+                {`${diagnostic.cleanup_status || 'none'} · ${diagnostic.policy_version || ''}`}
+              </span>
+            </div>
+          </div>
+          {diagnostic.status === 'verified' && diagnostic.verified_result ? (
+            <div className="report-prose" style={{ marginTop: 10 }}>
+              {diagnostic.verified_result.kind === 'sustained_breach' ? (
+                <span className="mono">
+                  {`Verified sustained breach: ${diagnostic.verified_result.breaches} breaches, longest run ${diagnostic.verified_result.longest_run}` +
+                    (diagnostic.verified_result.start_index !== null && diagnostic.verified_result.start_index !== undefined
+                      ? ` (indices ${diagnostic.verified_result.start_index}–${diagnostic.verified_result.end_index})`
+                      : '')}
+                </span>
+              ) : (
+                <span className="mono">
+                  {`Verified event counts (${diagnostic.verified_result.total_events} total): ` +
+                    Object.entries(diagnostic.verified_result.counts || {})
+                      .map(([k, v]) => `${k}=${v}`)
+                      .join(', ')}
+                </span>
+              )}
+            </div>
+          ) : (
+            <p className="report-prose text-muted" style={{ marginTop: 10 }}>
+              {`Extended diagnostic did not verify (${diagnostic.status}: ${diagnostic.reason_code || 'unavailable'}). Baseline analysis and report were preserved.`}
+            </p>
+          )}
         </section>
       ) : null}
 

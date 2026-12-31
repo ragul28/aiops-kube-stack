@@ -160,7 +160,10 @@ class InvestigationTests(unittest.TestCase):
         self.model_requests.append(payload)
         context = json.loads(payload["messages"][1]["content"].splitlines()[0])
         scenario_id = context["scenario"]["id"]
-        summary = any("WebAssembly result is" in message["content"] for message in payload["messages"])
+        summary = any(
+            "trusted analysis result is" in message["content"] or "WebAssembly result is" in message["content"]
+            for message in payload["messages"]
+        )
         decision = {"name": "analyze_series", "arguments": {"scenario": scenario_id}}
         if summary:
             evidence_id = context["evidence"][0]["id"] if grounded else "invented"
@@ -205,7 +208,10 @@ class InvestigationTests(unittest.TestCase):
     def test_all_scenarios_retrieve_and_archive_grounded_reports(self):
         client = self.serve()
         self.assertEqual(client.get("/api/scenarios").json(), SCENARIOS)
-        self.assertEqual(client.get("/api/status").json(), {"model": "nemotron", "region": "us-east-1", "ready": True})
+        self.assertEqual(
+            client.get("/api/status").json(),
+            {"model": "nemotron", "region": "us-east-1", "ready": True, "diagnostics_enabled": False},
+        )
         self.assertEqual(len(self.index), len(RUNBOOKS))
         report_ids = []
         for scenario in SCENARIOS:
@@ -496,6 +502,102 @@ class InvestigationTests(unittest.TestCase):
         archive = json.loads(self.s3.put_object.call_args.kwargs["Body"])
         self.assertEqual(archive["scenario_snapshot"]["id"], "live-gpu-ingress")
         self.assertEqual(archive["source"], "live")
+
+    def test_extended_diagnostic_verified_skipped_and_forged_preserves_baseline(self):
+        from sentinel.broker import BrokerSettings, LocalSubprocessBackend, create_broker_app
+        from sentinel.diagnostics import reference_program
+
+        # 1. Disabled by default -> records skipped, preserves baseline report
+        client = self.serve()
+        r_skip = client.post("/api/investigations", json={"scenario": "batch", "diagnostic": "sustained_breach"})
+        self.assertEqual(r_skip.status_code, 202)
+        rep_skip = self.finish(client, r_skip.json()["id"])
+        self.assertEqual(rep_skip["status"], "complete")
+        self.assertEqual(rep_skip["diagnostic"]["status"], "skipped")
+        self.assertEqual(rep_skip["diagnostic"]["reason_code"], "feature_disabled")
+
+        # 2. Enabled with real broker -> verifies sustained_breach and grounds summary
+        broker_backend = LocalSubprocessBackend(timeout=3)
+        broker_app = create_broker_app(BrokerSettings(token="t", max_concurrent=2, sweep_interval=60), backend=broker_backend)
+
+        class InProcessBroker:
+            def __init__(self, tc):
+                self._tc = tc
+
+            def execute(self, inv_id, attempt, kind, source, snapshot):
+                resp = self._tc.post(
+                    "/v1/attempts",
+                    headers={"Authorization": "Bearer t"},
+                    json={"investigation_id": inv_id, "attempt": attempt, "kind": kind, "source": source, "snapshot": snapshot},
+                )
+                return resp.json()
+
+            def close(self):
+                pass
+
+        forged = {"flag": False}
+
+        def diag_inference(request):
+            if request.url.path == "/v1/chat/completions":
+                body = json.loads(request.content)
+                rf = (body.get("response_format") or {}).get("json_schema") or {}
+                if rf.get("name") == "diagnostic_proposal":
+                    src = (
+                        "def diagnose(s): return {'kind': 'sustained_breach', 'breaches': 999, 'longest_run': 999, 'start_index': 0, 'end_index': 0}"
+                        if forged["flag"]
+                        else reference_program("sustained_breach")
+                    )
+                    return httpx.Response(
+                        200,
+                        json={
+                            "choices": [{
+                                "message": {
+                                    "content": json.dumps({
+                                        "kind": "sustained_breach",
+                                        "source": src,
+                                        "evidence_ids": [e["id"] for e in EVIDENCE["batch"]],
+                                    })
+                                }
+                            }]
+                        },
+                    )
+            return self.inference(request)
+
+        with TestClient(broker_app) as btc:
+            model = Nemotron(SETTINGS)
+            model.client = httpx.Client(base_url="http://nemotron.test/v1/", transport=httpx.MockTransport(diag_inference))
+            diag_settings = Settings(
+                region=SETTINGS.region,
+                vector_bucket=SETTINGS.vector_bucket,
+                vector_index=SETTINGS.vector_index,
+                report_bucket=SETTINGS.report_bucket,
+                table=SETTINGS.table,
+                model_url=SETTINGS.model_url,
+                model_name=SETTINGS.model_name,
+                diagnostic_enabled=True,
+                broker_url="http://broker.test",
+                broker_token="t",
+            )
+            app = create_app(diag_settings, storage=self.storage, model=model, broker=InProcessBroker(btc))
+            with TestClient(app) as c2:
+                self.until(lambda: c2.get("/health").status_code == 200)
+                self.assertTrue(c2.get("/api/status").json()["diagnostics_enabled"])
+                rid = c2.post("/api/investigations", json={"scenario": "batch", "diagnostic": "sustained_breach"}).json()["id"]
+                rep = self.finish(c2, rid)
+                self.assertEqual(rep["status"], "complete")
+                self.assertEqual(rep["diagnostic"]["status"], "verified")
+                self.assertEqual(rep["diagnostic"]["cleanup_status"], "deleted")
+                self.assertGreater(rep["diagnostic"]["verified_result"]["longest_run"], 0)
+
+                # 3. Forged sandbox output -> rejected, baseline preserved!
+                forged["flag"] = True
+                rid2 = c2.post("/api/investigations", json={"scenario": "batch", "diagnostic": "sustained_breach"}).json()["id"]
+                rep2 = self.finish(c2, rid2)
+                self.assertEqual(rep2["status"], "complete")
+                self.assertEqual(rep2["diagnostic"]["status"], "rejected")
+                self.assertEqual(rep2["diagnostic"]["reason_code"], "verification_mismatch")
+                self.assertNotIn("verified_result", rep2["diagnostic"])
+                self.assertIn("analysis", rep2)
 
 
 if __name__ == "__main__":

@@ -1,0 +1,67 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: sentinel-broker
+spec:
+  selector:
+    app: sentinel-broker
+  ports:
+    - name: http
+      port: 8090
+      targetPort: 8090
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: sentinel-broker
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: sentinel-broker
+  template:
+    metadata:
+      labels:
+        app: sentinel-broker
+    spec:
+      serviceAccountName: sentinel-broker
+      automountServiceAccountToken: true
+      nodeSelector:
+        workload: cpu
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: broker
+          image: ${registry}@sha256:cdee5e3beaf4a45ccd8e9782970f00ba20bf27b2dd5f42827b219e47d81b782d
+          command: ["python", "-m", "uvicorn", "sentinel.broker:app", "--host", "0.0.0.0", "--port", "8090"]
+          securityContext:
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities: {drop: ["ALL"]}
+          ports:
+            - containerPort: 8090
+          resources:
+            requests: {cpu: 50m, memory: 96Mi}
+            limits: {cpu: 250m, memory: 256Mi}
+          env:
+            - name: BROKER_TOKEN
+              valueFrom:
+                secretKeyRef: {name: sentinel-broker-auth, key: token, optional: true}
+            - {name: SANDBOX_NAMESPACE, value: sentinel-sandbox}
+            - {name: SANDBOX_RUNTIME_CLASS, value: gvisor}
+            - {name: RUNNER_IMAGE, value: "${registry}@sha256:0000000000000000000000000000000000000000000000000000000000000000"}
+            - {name: MAX_CONCURRENT_SANDBOXES, value: "2"}
+            - {name: AWS_EC2_METADATA_DISABLED, value: "true"}
+          readinessProbe:
+            httpGet: {path: /live, port: 8090}
+            timeoutSeconds: 5
+          livenessProbe:
+            httpGet: {path: /live, port: 8090}
+            initialDelaySeconds: 15
+            timeoutSeconds: 5
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - name: tmp
+          emptyDir: {sizeLimit: 32Mi}

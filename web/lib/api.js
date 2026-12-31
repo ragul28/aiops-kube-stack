@@ -67,6 +67,7 @@ export async function fetchStatus(signal) {
     model: typeof data.model === 'string' ? data.model : '',
     ready: Boolean(data.ready),
     region: typeof data.region === 'string' ? data.region : '',
+    diagnostics_enabled: Boolean(data.diagnostics_enabled),
   };
 }
 
@@ -106,10 +107,14 @@ export async function fetchInvestigation(id, signal) {
   return data;
 }
 
-export async function createInvestigation(scenarioId, signal) {
+export async function createInvestigation(scenarioId, diagnostic = '', signal) {
+  const payload = { scenario: scenarioId };
+  if (diagnostic) {
+    payload.diagnostic = diagnostic;
+  }
   const data = await requestJson('/api/investigations', {
     method: 'POST',
-    body: { scenario: scenarioId },
+    body: payload,
     signal,
   });
   if (!data || typeof data.id !== 'string' || !data.id) {
