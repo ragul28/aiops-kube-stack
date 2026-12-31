@@ -33,7 +33,7 @@ spec:
         seccompProfile: {type: RuntimeDefault}
       containers:
         - name: broker
-          image: ${registry}@sha256:f5606da7b0f5f5e7f06672e1873fac622c862947627c74c96046bc7f0c6cf2a9
+          image: ${registry}@sha256:038d42a12f1b8432d0df817387bd950243a257a4dd0af05f76f23ae9bc6a7bfa
           command: ["python", "-m", "uvicorn", "sentinel.broker:app", "--host", "0.0.0.0", "--port", "8090"]
           securityContext:
             readOnlyRootFilesystem: true
@@ -50,7 +50,7 @@ spec:
                 secretKeyRef: {name: sentinel-broker-auth, key: token, optional: true}
             - {name: SANDBOX_NAMESPACE, value: sentinel-sandbox}
             - {name: SANDBOX_RUNTIME_CLASS, value: gvisor}
-            - {name: RUNNER_IMAGE, value: "${registry}@sha256:f0bce510a3413a5a9754ac408317b580cedbb17ec11f42e6b338727a34ef8844"}
+            - {name: RUNNER_IMAGE, value: "${registry}@sha256:544541ee1f9ad8d2ae4759301c538af978f3dd166f47b8fbd43ec52a094195ab"}
             - {name: MAX_CONCURRENT_SANDBOXES, value: "2"}
             - {name: AWS_EC2_METADATA_DISABLED, value: "true"}
           readinessProbe:
