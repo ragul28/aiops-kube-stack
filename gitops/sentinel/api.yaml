@@ -43,7 +43,7 @@ spec:
         seccompProfile: {type: RuntimeDefault}
       containers:
         - name: api
-          image: ${registry}@sha256:9125271d18af4db84d8f298f5e5ba1e5e399014018e452cd63df442c076428e2
+          image: ${registry}@sha256:07c095a9cb4169b07ea3fef8917f0370f73e20a05c85562c7378be5e2439727d
           securityContext:
             readOnlyRootFilesystem: true
             allowPrivilegeEscalation: false
