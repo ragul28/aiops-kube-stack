@@ -106,6 +106,35 @@ resource "aws_iam_role_policy" "sentinel" {
   })
 }
 
+resource "aws_iam_role_policy" "telemetry" {
+  count = var.sentinel ? 1 : 0
+  name  = "sentinel-telemetry-readonly"
+  role  = aws_iam_role.sentinel[count.index].name
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect   = "Allow"
+        Action   = ["cloudwatch:GetMetricData", "ec2:DescribeInstances"]
+        Resource = "*"
+      },
+      {
+        Effect = "Allow"
+        Action = ["eks:DescribeCluster", "eks:DescribeNodegroup"]
+        Resource = [
+          "arn:aws:eks:${var.region}:${var.account}:cluster/${var.name}",
+          "arn:aws:eks:${var.region}:${var.account}:nodegroup/${var.name}/*/*"
+        ]
+      },
+      {
+        Effect   = "Allow"
+        Action   = ["dynamodb:DescribeTable"]
+        Resource = "arn:aws:dynamodb:${var.region}:${var.account}:table/${var.name}-investigations"
+      }
+    ]
+  })
+}
+
 resource "aws_eks_pod_identity_association" "sentinel" {
   count                = var.sentinel ? 1 : 0
   cluster_name         = aws_eks_cluster.main.name
@@ -113,7 +142,7 @@ resource "aws_eks_pod_identity_association" "sentinel" {
   service_account      = "sentinel"
   role_arn             = aws_iam_role.sentinel[count.index].arn
   disable_session_tags = false
-  depends_on           = [aws_eks_addon.pod_identity, aws_iam_role_policy.sentinel]
+  depends_on           = [aws_eks_addon.pod_identity, aws_iam_role_policy.sentinel, aws_iam_role_policy.telemetry]
 }
 
 output "vector_bucket" { value = one(aws_s3vectors_vector_bucket.sentinel[*].vector_bucket_name) }

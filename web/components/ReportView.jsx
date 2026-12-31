@@ -147,7 +147,11 @@ export default function ReportView({
               </>
             ) : null}
             <span className="dot-sep" aria-hidden="true">·</span>
-            <span className="text-muted">Simulated event</span>
+            <span className={report.source === 'live' || String(report.scenario || '').startsWith('live-') ? 'source-badge source-badge--live' : 'text-muted'}>
+              {report.source === 'live' || String(report.scenario || '').startsWith('live-')
+                ? 'Live AWS telemetry'
+                : 'Simulated event'}
+            </span>
           </div>
         </div>
 

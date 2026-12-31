@@ -7,8 +7,8 @@ The private dashboard serves at `/` from the SentinelOps application container o
 | GET | `/live` | Process liveness |
 | GET | `/health` | HTTP 200 after runbook indexing succeeds and Nemotron serves the configured model, otherwise HTTP 503 |
 | GET | `/api/status` | Model name, readiness and AWS region |
-| GET | `/api/scenarios` | Five incident fixtures with chart series and thresholds |
-| POST | `/api/investigations` | HTTP 202 and an investigation ID for a request such as `{"scenario":"batch"}` |
+| GET | `/api/scenarios` | Five synthetic incident fixtures (`mode=simulation`, default), live read-only AWS sandbox telemetry (`mode=live`, optional `refresh=true`), or both (`mode=all`) |
+| POST | `/api/investigations` | HTTP 202 and an investigation ID for a simulation (`{"scenario":"batch"}`) or live AWS (`{"scenario":"live-gpu-ingress"}`) request |
 | GET | `/api/investigations/{id}` | The report, with status `running`, `complete` or `failed` |
 | GET | `/api/investigations` | All reports, newest first |
 

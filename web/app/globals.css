@@ -282,7 +282,64 @@ button:disabled {
   padding: 0 24px;
   display: flex;
   align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.tab-list {
+  display: flex;
+  align-items: center;
   gap: 22px;
+}
+
+.mode-switch {
+  display: flex;
+  align-items: center;
+  padding: 5px 0;
+}
+
+.mode-switch .segmented-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.mode-count {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.source-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.5;
+  border: 1px solid var(--border);
+  background: var(--bg-subtle);
+  color: var(--text-secondary);
+}
+
+.source-badge--live {
+  border-color: #bbf7d0;
+  background: #f0fdf4;
+  color: #15803d;
+}
+
+.detail-cta-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.table-primary-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 
 .tab-button {
@@ -471,6 +528,14 @@ button:disabled {
   padding-left: 14px;
   font-size: 12px;
   color: var(--text-muted);
+  min-width: 0;
+}
+
+.scenario-row-sub .mono {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
 }
 
 .sev-dot {

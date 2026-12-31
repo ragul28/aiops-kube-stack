@@ -436,4 +436,40 @@ RUNBOOKS: list[dict[str, str]] = [
             "forecast stabilizes."
         ),
     },
+    {
+        "id": "live-gpu",
+        "title": "Runbook: EKS Spot GPU Node Ingress, Weight Loading & CPU Overhead",
+        "text": (
+            "Diagnosis: Inspect AWS/EC2 NetworkIn and CPUUtilization for the "
+            "EKS Spot g6e GPU worker alongside vLLM pod logs and Kubernetes "
+            "events. Distinguish expected cold-start model weight downloads "
+            "(multi-GB NetworkIn bursts and transient CPU spikes during "
+            "safetensors shard loading) from sustained host CPU saturation "
+            "or Spot interruption restarts. Safe Mitigation: Avoid restarting "
+            "the Nemotron vLLM pod while safetensors shards are loading; "
+            "verify /weights ephemeral storage headroom, check nvidia-device-plugin "
+            "health, and confirm Spot capacity status in the EKS gpu nodegroup. "
+            "Validation: Confirm NetworkIn drops to baseline after vLLM /health "
+            "passes, CPUUtilization settles below 20%, and inference requests "
+            "complete cleanly."
+        ),
+    },
+    {
+        "id": "live-eks-storage",
+        "title": "Runbook: EKS CPU Worker & DynamoDB Investigation Store Health",
+        "text": (
+            "Diagnosis: Review AWS/EC2 CPUUtilization on the On-Demand EKS CPU "
+            "worker and AWS/DynamoDB ConsumedReadCapacityUnits and "
+            "SuccessfulRequestLatency for the sentinelops-investigations table. "
+            "Correlate read capacity spikes with dashboard polling, history "
+            "table scans, or concurrent investigation workflows, and confirm "
+            "CPU node utilization stays clear of throttling for FastAPI, "
+            "FastEmbed, Wasmtime, and Flux controllers. Safe Mitigation: "
+            "Keep DynamoDB in PAY_PER_REQUEST billing mode, verify bounded "
+            "client polling intervals and S3 report archive writes, and inspect "
+            "Flux reconciliation status if pod restarts increase CPU load. "
+            "Validation: Confirm CPU worker utilization stays below 60%, "
+            "DynamoDB PutItem latency remains under 20 ms, and /health reports ready."
+        ),
+    },
 ]

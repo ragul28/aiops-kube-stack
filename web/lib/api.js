@@ -70,8 +70,17 @@ export async function fetchStatus(signal) {
   };
 }
 
-export async function fetchScenarios(signal) {
-  const data = await requestJson('/api/scenarios', { signal });
+export async function fetchScenarios(signal, mode = 'simulation', refresh = false) {
+  const params = new URLSearchParams();
+  if (mode && mode !== 'simulation') {
+    params.set('mode', mode);
+  }
+  if (refresh) {
+    params.set('refresh', 'true');
+  }
+  const query = params.toString();
+  const path = query ? `/api/scenarios?${query}` : '/api/scenarios';
+  const data = await requestJson(path, { signal });
   if (!Array.isArray(data)) {
     throw new ApiError('Received malformed scenarios response.');
   }

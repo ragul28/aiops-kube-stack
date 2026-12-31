@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AlertCircle, Loader2, Play, RotateCcw } from 'lucide-react';
+import { AlertCircle, Loader2, Play, RefreshCw, RotateCcw } from 'lucide-react';
 import {
   createInvestigation,
   fetchInvestigation,
@@ -39,17 +39,21 @@ function upsertReportNewestFirst(list, incoming) {
 
 export default function Dashboard() {
   const [activeTab, setActiveTab] = useState('investigations');
+  const [sourceMode, setSourceMode] = useState('simulation');
 
   // API status
   const [status, setStatus] = useState(null);
   const [statusLoading, setStatusLoading] = useState(true);
   const [statusError, setStatusError] = useState('');
 
-  // Scenarios
-  const [scenarios, setScenarios] = useState([]);
-  const [scenariosLoading, setScenariosLoading] = useState(true);
-  const [scenariosError, setScenariosError] = useState('');
-  const [selectedScenarioId, setSelectedScenarioId] = useState(null);
+  // Scenarios (simulation + live AWS read-only)
+  const [simScenarios, setSimScenarios] = useState([]);
+  const [simLoading, setSimLoading] = useState(true);
+  const [simError, setSimError] = useState('');
+  const [liveScenarios, setLiveScenarios] = useState([]);
+  const [liveLoading, setLiveLoading] = useState(false);
+  const [liveError, setLiveError] = useState('');
+  const [selectedByMode, setSelectedByMode] = useState({ simulation: null, live: null });
 
   // Investigations history
   const [investigations, setInvestigations] = useState([]);
@@ -95,22 +99,47 @@ export default function Dashboard() {
     }
   }, []);
 
-  const loadScenarios = useCallback(async (signal) => {
-    setScenariosLoading(true);
+  const loadSimScenarios = useCallback(async (signal) => {
+    setSimLoading(true);
     try {
-      const data = await fetchScenarios(signal);
+      const data = await fetchScenarios(signal, 'simulation');
       if (!mountedRef.current) return;
-      setScenarios(data);
-      setScenariosError('');
-      setSelectedScenarioId((prev) => {
-        if (prev && data.some((s) => s.id === prev)) return prev;
-        return data[0]?.id ?? null;
-      });
+      setSimScenarios(data);
+      setSimError('');
+      setSelectedByMode((prev) => ({
+        ...prev,
+        simulation:
+          prev.simulation && data.some((s) => s.id === prev.simulation)
+            ? prev.simulation
+            : data[0]?.id ?? null,
+      }));
     } catch (err) {
       if (err?.name === 'AbortError' || !mountedRef.current) return;
-      setScenariosError(err?.message || 'Failed to load scenarios.');
+      setSimError(err?.message || 'Failed to load simulation scenarios.');
     } finally {
-      if (mountedRef.current) setScenariosLoading(false);
+      if (mountedRef.current) setSimLoading(false);
+    }
+  }, []);
+
+  const loadLiveScenarios = useCallback(async (signal, refresh = false) => {
+    setLiveLoading(true);
+    try {
+      const data = await fetchScenarios(signal, 'live', refresh);
+      if (!mountedRef.current) return;
+      setLiveScenarios(data);
+      setLiveError('');
+      setSelectedByMode((prev) => ({
+        ...prev,
+        live:
+          prev.live && data.some((s) => s.id === prev.live)
+            ? prev.live
+            : data[0]?.id ?? null,
+      }));
+    } catch (err) {
+      if (err?.name === 'AbortError' || !mountedRef.current) return;
+      setLiveError(err?.message || 'Live AWS telemetry is unavailable.');
+    } finally {
+      if (mountedRef.current) setLiveLoading(false);
     }
   }, []);
 
@@ -133,10 +162,11 @@ export default function Dashboard() {
   useEffect(() => {
     const controller = new AbortController();
     loadStatus(controller.signal);
-    loadScenarios(controller.signal);
+    loadSimScenarios(controller.signal);
+    loadLiveScenarios(controller.signal);
     loadInvestigations(controller.signal);
     return () => controller.abort();
-  }, [loadStatus, loadScenarios, loadInvestigations]);
+  }, [loadStatus, loadSimScenarios, loadLiveScenarios, loadInvestigations]);
 
   // Periodic model readiness polling (faster when not ready)
   useEffect(() => {
@@ -147,13 +177,23 @@ export default function Dashboard() {
     return () => clearInterval(timer);
   }, [status, loadStatus]);
 
+  const allScenarios = useMemo(
+    () => [...simScenarios, ...liveScenarios],
+    [simScenarios, liveScenarios]
+  );
+
+  const scenarios = sourceMode === 'live' ? liveScenarios : simScenarios;
+  const scenariosLoading = sourceMode === 'live' ? liveLoading : simLoading;
+  const scenariosError = sourceMode === 'live' ? liveError : simError;
+  const selectedScenarioId = selectedByMode[sourceMode];
+
   const scenariosById = useMemo(() => {
     const map = new Map();
-    for (const s of scenarios) {
+    for (const s of allScenarios) {
       if (s?.id) map.set(s.id, s);
     }
     return map;
-  }, [scenarios]);
+  }, [allScenarios]);
 
   const selectedScenario = useMemo(
     () => (selectedScenarioId ? scenariosById.get(selectedScenarioId) || null : null),
@@ -300,8 +340,17 @@ export default function Dashboard() {
   );
 
   const handleSelectScenario = (id) => {
-    setSelectedScenarioId(id);
+    setSelectedByMode((prev) => ({ ...prev, [sourceMode]: id }));
     setStartError('');
+  };
+
+  const handleSelectSourceMode = (mode) => {
+    setSourceMode(mode);
+    setStartError('');
+    setActiveTab('investigations');
+    if (mode === 'live' && liveScenarios.length === 0 && !liveLoading) {
+      loadLiveScenarios(undefined, true);
+    }
   };
 
   const handleSelectTab = (tab) => {
@@ -318,7 +367,9 @@ export default function Dashboard() {
 
   const handleOpenScenarioFromHistory = (scenarioId) => {
     if (scenarioId) {
-      setSelectedScenarioId(scenarioId);
+      const targetMode = scenarioId.startsWith('live-') ? 'live' : 'simulation';
+      setSourceMode(targetMode);
+      setSelectedByMode((prev) => ({ ...prev, [targetMode]: scenarioId }));
     }
     setHistoryReportId(null);
     setActiveTab('investigations');
@@ -345,6 +396,10 @@ export default function Dashboard() {
       <TopChrome
         activeTab={activeTab}
         onSelectTab={handleSelectTab}
+        sourceMode={sourceMode}
+        onSelectSourceMode={handleSelectSourceMode}
+        simCount={simScenarios.length}
+        liveCount={liveScenarios.length}
         status={status}
         statusLoading={statusLoading}
         statusError={statusError}
@@ -364,7 +419,9 @@ export default function Dashboard() {
                 onSelect={handleSelectScenario}
                 loading={scenariosLoading}
                 error={scenariosError}
-                onRetry={() => loadScenarios()}
+                onRetry={() =>
+                  sourceMode === 'live' ? loadLiveScenarios(undefined, true) : loadSimScenarios()
+                }
                 runningScenarioIds={runningScenarioIds}
               />
 
@@ -378,12 +435,18 @@ export default function Dashboard() {
                 ) : scenariosError && !selectedScenario ? (
                   <div className="empty-block" role="alert">
                     <AlertCircle size={18} className="text-danger" />
-                    <h2 className="empty-title">Scenario telemetry unavailable</h2>
+                    <h2 className="empty-title">
+                      {sourceMode === 'live'
+                        ? 'Live AWS telemetry unavailable'
+                        : 'Scenario telemetry unavailable'}
+                    </h2>
                     <p className="empty-desc">{scenariosError}</p>
                     <button
                       type="button"
                       className="btn btn-secondary btn-sm"
-                      onClick={() => loadScenarios()}
+                      onClick={() =>
+                        sourceMode === 'live' ? loadLiveScenarios(undefined, true) : loadSimScenarios()
+                      }
                     >
                       <RotateCcw size={13} />
                       <span>Retry</span>
@@ -402,6 +465,14 @@ export default function Dashboard() {
                       <div className="detail-head-text">
                         <div className="detail-kicker">
                           <span
+                            className={`source-badge ${
+                              sourceMode === 'live' ? 'source-badge--live' : 'source-badge--sim'
+                            }`}
+                          >
+                            {sourceMode === 'live' ? 'Live AWS' : 'Simulation'}
+                          </span>
+                          <span className="dot-sep" aria-hidden="true">·</span>
+                          <span
                             className={`sev-dot sev-dot--${selectedSeverity.tone}`}
                             aria-hidden="true"
                           />
@@ -418,29 +489,45 @@ export default function Dashboard() {
                       </div>
 
                       <div className="detail-cta">
-                        <button
-                          type="button"
-                          className="btn btn-primary"
-                          onClick={() => handleRunInvestigation(selectedScenario.id)}
-                          disabled={!canStartInvestigation}
-                          title={
-                            modelUnavailable
-                              ? 'Model is not ready yet. Refresh status or wait for readiness.'
-                              : 'Start a simulated incident investigation for this scenario'
-                          }
-                        >
-                          {startingScenarioId === selectedScenario.id ? (
-                            <>
-                              <Loader2 size={14} className="spin" />
-                              <span>Starting…</span>
-                            </>
-                          ) : (
-                            <>
-                              <Play size={13} fill="currentColor" />
-                              <span>Run investigation</span>
-                            </>
-                          )}
-                        </button>
+                        <div className="detail-cta-row">
+                          {sourceMode === 'live' ? (
+                            <button
+                              type="button"
+                              className="btn btn-secondary"
+                              onClick={() => loadLiveScenarios(undefined, true)}
+                              disabled={liveLoading}
+                              title="Fetch fresh CloudWatch, EC2, EKS, and DynamoDB telemetry"
+                            >
+                              <RefreshCw size={13} className={liveLoading ? 'spin' : ''} />
+                              <span>Refresh</span>
+                            </button>
+                          ) : null}
+                          <button
+                            type="button"
+                            className="btn btn-primary"
+                            onClick={() => handleRunInvestigation(selectedScenario.id)}
+                            disabled={!canStartInvestigation}
+                            title={
+                              modelUnavailable
+                                ? 'Model is not ready yet. Refresh status or wait for readiness.'
+                                : sourceMode === 'live'
+                                  ? 'Run a read-only AI investigation on live AWS sandbox telemetry'
+                                  : 'Start a simulated incident investigation for this scenario'
+                            }
+                          >
+                            {startingScenarioId === selectedScenario.id ? (
+                              <>
+                                <Loader2 size={14} className="spin" />
+                                <span>Starting…</span>
+                              </>
+                            ) : (
+                              <>
+                                <Play size={13} fill="currentColor" />
+                                <span>Run investigation</span>
+                              </>
+                            )}
+                          </button>
+                        </div>
                         {modelUnavailable ? (
                           <span className="cta-hint text-warning">
                             Model not ready ({status?.model || 'backend'})
@@ -585,8 +672,9 @@ export default function Dashboard() {
                         No investigation run for {selectedScenario.title}
                       </span>
                       <span className="text-muted">
-                        Run an investigation to record execution steps, observed evidence,
-                        runbook citations, and recommended actions. All events are simulated.
+                        {sourceMode === 'live'
+                          ? 'Run an investigation to analyze real read-only AWS CloudWatch telemetry in WebAssembly, retrieve runbooks from S3 Vectors, and archive findings.'
+                          : 'Run an investigation to record execution steps, observed evidence, runbook citations, and recommended actions. All events are simulated.'}
                       </span>
                     </div>
                   </div>
@@ -597,7 +685,7 @@ export default function Dashboard() {
         ) : activeTab === 'history' ? (
           <HistoryView
             investigations={investigations}
-            scenarios={scenarios}
+            scenarios={allScenarios}
             scenariosById={scenariosById}
             loading={investigationsLoading}
             error={investigationsError}

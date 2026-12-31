@@ -12,6 +12,10 @@ const TABS = [
 export default function TopChrome({
   activeTab,
   onSelectTab,
+  sourceMode,
+  onSelectSourceMode,
+  simCount,
+  liveCount,
   status,
   statusLoading,
   statusError,
@@ -55,7 +59,9 @@ export default function TopChrome({
             <span className="breadcrumb-sep" aria-hidden="true">/</span>
             <span className="breadcrumb-project">AWS sandbox</span>
             <span className="breadcrumb-sep" aria-hidden="true">/</span>
-            <span className="breadcrumb-env">Simulation</span>
+            <span className="breadcrumb-env">
+              {sourceMode === 'live' ? 'Live AWS (read-only)' : 'Simulation'}
+            </span>
           </div>
 
           <div className="chrome-meta" aria-live="polite">
@@ -90,38 +96,64 @@ export default function TopChrome({
       </div>
 
       <nav className="tab-bar" aria-label="Primary navigation">
-        <div className="tab-inner" role="tablist">
-          {TABS.map((tab) => {
-            const isActive = activeTab === tab.id;
-            const count =
-              tab.id === 'history'
-                ? historyCount
-                : tab.id === 'runbooks'
-                  ? runbooksCount
-                  : null;
-            return (
+        <div className="tab-inner">
+          <div className="tab-list" role="tablist">
+            {TABS.map((tab) => {
+              const isActive = activeTab === tab.id;
+              const count =
+                tab.id === 'history'
+                  ? historyCount
+                  : tab.id === 'runbooks'
+                    ? runbooksCount
+                    : null;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={isActive}
+                  className={`tab-button ${isActive ? 'tab-button--active' : ''}`}
+                  onClick={() => onSelectTab(tab.id)}
+                >
+                  <span>{tab.label}</span>
+                  {tab.id === 'investigations' && activeRunningCount > 0 ? (
+                    <span
+                      className="tab-running-dot"
+                      title={`${activeRunningCount} investigation running`}
+                      aria-label={`${activeRunningCount} running`}
+                    />
+                  ) : null}
+                  {typeof count === 'number' && count > 0 ? (
+                    <span className="mono tab-count">{count}</span>
+                  ) : null}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="mode-switch" role="group" aria-label="Telemetry source">
+            <div className="segmented">
               <button
-                key={tab.id}
                 type="button"
-                role="tab"
-                aria-selected={isActive}
-                className={`tab-button ${isActive ? 'tab-button--active' : ''}`}
-                onClick={() => onSelectTab(tab.id)}
+                className={`segmented-btn ${sourceMode === 'simulation' ? 'segmented-btn--active' : ''}`}
+                aria-pressed={sourceMode === 'simulation'}
+                onClick={() => onSelectSourceMode('simulation')}
               >
-                <span>{tab.label}</span>
-                {tab.id === 'investigations' && activeRunningCount > 0 ? (
-                  <span
-                    className="tab-running-dot"
-                    title={`${activeRunningCount} investigation running`}
-                    aria-label={`${activeRunningCount} running`}
-                  />
-                ) : null}
-                {typeof count === 'number' && count > 0 ? (
-                  <span className="mono tab-count">{count}</span>
-                ) : null}
+                <span>Simulation</span>
+                {simCount > 0 ? <span className="mono mode-count">{simCount}</span> : null}
               </button>
-            );
-          })}
+              <button
+                type="button"
+                className={`segmented-btn ${sourceMode === 'live' ? 'segmented-btn--active' : ''}`}
+                aria-pressed={sourceMode === 'live'}
+                onClick={() => onSelectSourceMode('live')}
+              >
+                <span className="status-dot status-dot--ready" aria-hidden="true" />
+                <span>Live AWS</span>
+                {liveCount > 0 ? <span className="mono mode-count">{liveCount}</span> : null}
+              </button>
+            </div>
+          </div>
         </div>
       </nav>
     </header>

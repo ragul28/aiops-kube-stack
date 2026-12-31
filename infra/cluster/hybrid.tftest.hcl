@@ -39,4 +39,11 @@ run "sentinel_gpu" {
     condition     = aws_s3vectors_index.runbooks[0].dimension == 384 && aws_eks_pod_identity_association.sentinel[0].namespace == "sentinel"
     error_message = "Runbooks use the BGE embedding dimension and a scoped pod identity."
   }
+  assert {
+    condition = alltrue([
+      for action in flatten([for s in jsondecode(aws_iam_role_policy.telemetry[0].policy).Statement : s.Action]) :
+      can(regex("^(cloudwatch:Get|ec2:Describe|eks:Describe|dynamodb:Describe)", action))
+    ]) && contains(flatten([for s in jsondecode(aws_iam_role_policy.telemetry[0].policy).Statement : s.Action]), "cloudwatch:GetMetricData")
+    error_message = "Live telemetry permissions must be strictly read-only."
+  }
 }

@@ -44,12 +44,20 @@ export default function HistoryView({
   nowMs,
 }) {
   const [scenarioFilter, setScenarioFilter] = useState('all');
+  const [sourceFilter, setSourceFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState('all');
   const [query, setQuery] = useState('');
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     return investigations.filter((report) => {
+      const reportSource =
+        report.source === 'live' || String(report.scenario || '').startsWith('live-')
+          ? 'live'
+          : 'simulation';
+      if (sourceFilter !== 'all' && reportSource !== sourceFilter) {
+        return false;
+      }
       if (scenarioFilter !== 'all' && report.scenario !== scenarioFilter) {
         return false;
       }
@@ -61,6 +69,7 @@ export default function HistoryView({
       const haystack = [
         report.id,
         report.scenario,
+        reportSource,
         scenario?.title,
         scenario?.service,
         report.model,
@@ -72,9 +81,10 @@ export default function HistoryView({
         .toLowerCase();
       return haystack.includes(q);
     });
-  }, [investigations, scenarioFilter, statusFilter, query, scenariosById]);
+  }, [investigations, sourceFilter, scenarioFilter, statusFilter, query, scenariosById]);
 
-  const hasFilters = scenarioFilter !== 'all' || statusFilter !== 'all' || query.trim() !== '';
+  const hasFilters =
+    sourceFilter !== 'all' || scenarioFilter !== 'all' || statusFilter !== 'all' || query.trim() !== '';
 
   if (selectedReport) {
     const matchedScenario = scenariosById.get(selectedReport.scenario) || null;
@@ -132,6 +142,17 @@ export default function HistoryView({
               </button>
             ) : null}
           </div>
+
+          <select
+            className="select-input"
+            value={sourceFilter}
+            onChange={(e) => setSourceFilter(e.target.value)}
+            aria-label="Filter by source"
+          >
+            <option value="all">All sources</option>
+            <option value="simulation">Simulation</option>
+            <option value="live">Live AWS</option>
+          </select>
 
           <select
             className="select-input"
@@ -224,6 +245,7 @@ export default function HistoryView({
               type="button"
               className="btn btn-secondary btn-sm"
               onClick={() => {
+                setSourceFilter('all');
                 setScenarioFilter('all');
                 setStatusFilter('all');
                 setQuery('');
@@ -281,7 +303,12 @@ export default function HistoryView({
                       ) : null}
                     </td>
                     <td>
-                      <div className="table-primary">{scenario?.title || report.scenario || '—'}</div>
+                      <div className="table-primary-row">
+                        <span className="table-primary">{scenario?.title || report.scenario || '—'}</span>
+                        {report.source === 'live' || String(report.scenario || '').startsWith('live-') ? (
+                          <span className="source-badge source-badge--live">Live AWS</span>
+                        ) : null}
+                      </div>
                       {scenario?.service ? (
                         <div className="mono table-secondary">{scenario.service}</div>
                       ) : null}

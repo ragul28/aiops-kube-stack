@@ -10,6 +10,7 @@ from zlib import crc32
 from fastapi.testclient import TestClient
 import httpx
 
+from sentinel.live_aws import LiveTelemetry
 from sentinel.scenarios import EVIDENCE, RUNBOOKS, SCENARIOS
 from sentinel.server import DIMENSIONS, Nemotron, Settings, Storage, create_app
 
@@ -76,14 +77,14 @@ class InvestigationTests(unittest.TestCase):
             embedding.return_value.query_embed.side_effect = embed
             self.storage = Storage(SETTINGS)
 
-    def serve(self, handler=None):
+    def serve(self, handler=None, telemetry=None):
         model = Nemotron(SETTINGS)
         model.client.close()
         model.client = httpx.Client(
             base_url=SETTINGS.model_url + "/",
             transport=httpx.MockTransport(handler or self.inference),
         )
-        client = self.enterContext(TestClient(create_app(SETTINGS, self.storage, model)))
+        client = self.enterContext(TestClient(create_app(SETTINGS, self.storage, model, telemetry)))
         self.until(lambda: client.get("/health").status_code == 200)
         return client
 
@@ -208,6 +209,88 @@ class InvestigationTests(unittest.TestCase):
         self.assertEqual(report["status"], "failed")
         self.assertIn("S3 evidence archive", report["error"])
         self.assertNotIn("conclusion", report)
+
+    def test_live_aws_telemetry_mode_collects_and_investigates_end_to_end(self):
+        ec2 = Mock()
+        eks = Mock()
+        cw = Mock()
+        ddb = Mock()
+        ec2.describe_instances.return_value = {
+            "Reservations": [
+                {
+                    "Instances": [
+                        {
+                            "InstanceId": "i-gpu123",
+                            "InstanceType": "g6e.xlarge",
+                            "InstanceLifecycle": "spot",
+                            "PrivateIpAddress": "10.82.1.10",
+                            "Placement": {"AvailabilityZone": "us-east-1b"},
+                            "Tags": [{"Key": "eks:nodegroup-name", "Value": "gpu"}],
+                        },
+                        {
+                            "InstanceId": "i-cpu456",
+                            "InstanceType": "t3.large",
+                            "PrivateIpAddress": "10.82.0.10",
+                            "Placement": {"AvailabilityZone": "us-east-1a"},
+                            "Tags": [{"Key": "eks:nodegroup-name", "Value": "cpu"}],
+                        },
+                    ]
+                }
+            ]
+        }
+        eks.describe_cluster.return_value = {"cluster": {"status": "ACTIVE", "version": "1.36"}}
+        eks.describe_nodegroup.side_effect = lambda clusterName, nodegroupName: {
+            "nodegroup": {
+                "status": "ACTIVE",
+                "capacityType": "SPOT" if nodegroupName == "gpu" else "ON_DEMAND",
+                "scalingConfig": {"desiredSize": 1, "minSize": 0, "maxSize": 1},
+            }
+        }
+        ddb.describe_table.return_value = {
+            "Table": {
+                "TableStatus": "ACTIVE",
+                "ItemCount": 5,
+                "TableSizeBytes": 12000,
+                "BillingModeSummary": {"BillingMode": "PAY_PER_REQUEST"},
+            }
+        }
+        cw.get_metric_data.return_value = {
+            "MetricDataResults": [
+                {"Id": "gpu_net_in", "Values": [104857600.0, 734003200.0, 1258291200.0]},
+                {"Id": "gpu_cpu", "Values": [4.5, 24.8, 12.1]},
+                {"Id": "cpu_cpu", "Values": [3.2, 7.8, 5.1]},
+                {"Id": "cpu_net_out", "Values": [524288.0, 1048576.0]},
+                {"Id": "ddb_rcu", "Values": [2.0, 18.0, 4.0]},
+                {"Id": "ddb_lat", "Values": [2.1, 2.5]},
+            ]
+        }
+        session = Mock()
+        session.client.side_effect = lambda service, **_: {
+            "ec2": ec2,
+            "eks": eks,
+            "cloudwatch": cw,
+            "dynamodb": ddb,
+        }[service]
+        telemetry = LiveTelemetry(SETTINGS, session=session)
+        client = self.serve(telemetry=telemetry)
+
+        live_scenarios = client.get("/api/scenarios?mode=live").json()
+        ids = [item["id"] for item in live_scenarios]
+        self.assertEqual(ids, ["live-gpu-ingress", "live-gpu-cpu", "live-cpu-node", "live-dynamodb"])
+        self.assertTrue(all(item["source"] == "live" for item in live_scenarios))
+        self.assertEqual(client.get("/api/scenarios?mode=invalid").status_code, 400)
+
+        report_id = self.start(client, "live-gpu-ingress")
+        report = self.finish(client, report_id)
+        self.assertEqual(report["status"], "complete", report)
+        self.assertEqual(report["source"], "live")
+        self.assertAlmostEqual(report["analysis"]["peak"], 1200.0)
+        self.assertEqual(report["analysis"]["breaches"], 2)
+        self.assertTrue(any(step["label"] == "Live AWS observations" for step in report["steps"]))
+        self.assertEqual(report["citations"][0]["id"], "live-gpu")
+        archive = json.loads(self.s3.put_object.call_args.kwargs["Body"])
+        self.assertEqual(archive["scenario_snapshot"]["id"], "live-gpu-ingress")
+        self.assertEqual(archive["source"], "live")
 
 
 if __name__ == "__main__":
