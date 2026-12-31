@@ -1,0 +1,567 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="dark">
+  <meta name="description" content="SentinelOps AI — Incident Simulation and Live AI Triage Operations Console">
+  <title>SentinelOps AI — Incident Simulation Console</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36'%3E%3Cpath fill='%23060c18' d='M0 0h36v36H0z'/%3E%3Cpath d='M18 3l12.5 5.5v9.8c0 7.1-5.2 12.8-12.5 14.7C10.7 31.1 5.5 25.4 5.5 18.3V8.5L18 3z' fill='%230e1c36' stroke='%2322d3ee' stroke-width='2'/%3E%3Ccircle cx='18' cy='17.5' r='5.5' fill='none' stroke='%2322d3ee' stroke-width='1.8'/%3E%3Ccircle cx='18' cy='17.5' r='2.2' fill='%23fbbf24'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/static/style.css">
+  <script src="/static/app.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#main-content">Skip to operations console</a>
+
+  <!-- Inline SVG Symbol Sprite Sheet (Zero Remote Assets) -->
+  <svg class="svg-sprite" aria-hidden="true" focusable="false">
+    <defs>
+      <symbol id="icon-brand-shield" viewBox="0 0 36 36">
+        <path d="M18 2.5L31 8.2v9.9c0 7.6-5.4 13.7-13 15.7C10.4 31.8 5 25.7 5 18.1V8.2L18 2.5z" fill="#0d1b33" stroke="#22d3ee" stroke-width="1.8" stroke-linejoin="round"/>
+        <path d="M18 6.4L27.4 10.6v7.3c0 5.5-3.9 10-9.4 11.6-5.5-1.6-9.4-6.1-9.4-11.6v-7.3L18 6.4z" fill="none" stroke="rgba(34,211,238,0.28)" stroke-width="1.1"/>
+        <path d="M18 11.2a6.6 6.6 0 1 1-4.7 11.2" fill="none" stroke="#22d3ee" stroke-width="1.8" stroke-linecap="round"/>
+        <path d="M18 17.8l4.5-4.3" stroke="#fbbf24" stroke-width="1.8" stroke-linecap="round"/>
+        <circle cx="18" cy="17.8" r="2.2" fill="#22d3ee"/>
+        <circle cx="24.2" cy="11.6" r="1.7" fill="#fbbf24"/>
+      </symbol>
+
+      <symbol id="icon-scenario-batch" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="3" y="4" width="7" height="6" rx="1.5"/>
+        <rect x="14" y="4" width="7" height="6" rx="1.5"/>
+        <rect x="3" y="14" width="7" height="6" rx="1.5"/>
+        <path d="M10 7h4M6.5 10v4M17.5 10v3.5a2 2 0 0 1-2 2H10"/>
+        <circle cx="17.5" cy="17.5" r="2.5"/>
+      </symbol>
+
+      <symbol id="icon-scenario-api" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="5" cy="12" r="2.5"/>
+        <circle cx="19" cy="6" r="2.5"/>
+        <circle cx="19" cy="18" r="2.5"/>
+        <path d="M7.5 11.2L16.5 7M7.5 12.8L16.5 17M12 4v3M12 17v3"/>
+      </symbol>
+
+      <symbol id="icon-scenario-latency" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M2 13h3.5l2.3-6.5 3.6 11 2.8-8 1.9 3.5H22"/>
+        <circle cx="19.5" cy="6.5" r="2"/>
+      </symbol>
+
+      <symbol id="icon-scenario-infra" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="3" y="3.5" width="18" height="6" rx="1.5"/>
+        <rect x="3" y="14.5" width="18" height="6" rx="1.5"/>
+        <path d="M7 6.5h.01M10.5 6.5h.01M7 17.5h.01M10.5 17.5h.01M12 9.5v5M7.5 12h9"/>
+      </symbol>
+
+      <symbol id="icon-scenario-cost" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M3 19.5h18"/>
+        <path d="M5.5 16v-4.5M10 16V9M14.5 16v-3M19 16V5.5"/>
+        <path d="M15.5 5.5H19V9"/>
+      </symbol>
+
+      <symbol id="icon-scenario-default" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M12 2.8l8 4.6v9.2l-8 4.6-8-4.6V7.4l8-4.6z"/>
+        <path d="M12 8.5v4.2M12 16h.01"/>
+      </symbol>
+
+      <symbol id="icon-shield-sim" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M12 3l7.5 3.4v5.7c0 4.6-3.1 8.5-7.5 9.9-4.4-1.4-7.5-5.3-7.5-9.9V6.4L12 3z"/>
+        <path d="M9.5 12.2l1.8 1.8 3.6-3.8"/>
+      </symbol>
+
+      <symbol id="icon-cpu" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="6.5" y="6.5" width="11" height="11" rx="2"/>
+        <rect x="9.8" y="9.8" width="4.4" height="4.4" rx="0.8"/>
+        <path d="M9 2.5v4M15 2.5v4M9 17.5v4M15 17.5v4M2.5 9h4M2.5 15h4M17.5 9h4M17.5 15h4"/>
+      </symbol>
+
+      <symbol id="icon-play" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <polygon points="6.5 4.5 19.5 12 6.5 19.5 6.5 4.5" fill="currentColor" stroke="none"/>
+      </symbol>
+
+      <symbol id="icon-sparkles" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"/>
+        <path d="M19 15.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8.8-2.2z"/>
+      </symbol>
+
+      <symbol id="icon-refresh" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M20 11a8 8 0 0 0-14.6-4.5L3.5 8.5"/>
+        <path d="M3.5 4v4.5H8"/>
+        <path d="M4 13a8 8 0 0 0 14.6 4.5l1.9-2"/>
+        <path d="M20.5 20v-4.5H16"/>
+      </symbol>
+
+      <symbol id="icon-download" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M12 3.5v11.5"/>
+        <path d="M7.5 11.2L12 15.7l4.5-4.5"/>
+        <path d="M4 18.5v1a1.5 1.5 0 0 0 1.5 1.5h13a1.5 1.5 0 0 0 1.5-1.5v-1"/>
+      </symbol>
+
+      <symbol id="icon-file-code" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8l-5-5z"/>
+        <path d="M14 3v5h5"/>
+        <path d="M9.5 13.5L8 15l1.5 1.5M14.5 13.5L16 15l-1.5 1.5"/>
+      </symbol>
+
+      <symbol id="icon-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="9" y="9" width="11" height="11" rx="2"/>
+        <path d="M5 15H4.5A1.5 1.5 0 0 1 3 13.5v-9A1.5 1.5 0 0 1 4.5 3h9A1.5 1.5 0 0 1 15 4.5V5"/>
+      </symbol>
+
+      <symbol id="icon-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M4.5 12.5l5 5L19.5 7.5"/>
+      </symbol>
+
+      <symbol id="icon-clock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="12" cy="12" r="8.5"/>
+        <path d="M12 7.5V12l3.2 2"/>
+      </symbol>
+
+      <symbol id="icon-activity" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M2.5 12h4l2.4-7 4.2 14 2.8-7h5.6"/>
+      </symbol>
+
+      <symbol id="icon-terminal" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="3" y="4" width="18" height="16" rx="2"/>
+        <path d="M7.5 9.5L10.5 12l-3 2.5M12.5 14.5h4"/>
+      </symbol>
+
+      <symbol id="icon-book" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H12v17H6.5A2.5 2.5 0 0 0 4 22V5.5z"/>
+        <path d="M20 5.5A2.5 2.5 0 0 0 17.5 3H12v17h5.5A2.5 2.5 0 0 1 20 22V5.5z"/>
+      </symbol>
+
+      <symbol id="icon-wrench" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M14.7 6.3a4.5 4.5 0 0 0-5.6 5.6L4 17a2.1 2.1 0 1 0 3 3l5.1-5.1a4.5 4.5 0 0 0 5.6-5.6l-2.5 2.5-2.5-.5-.5-2.5 2.5-2.5z"/>
+      </symbol>
+
+      <symbol id="icon-alert" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M10.3 4.2L2.6 17.6A2 2 0 0 0 4.3 20.5h15.4a2 2 0 0 0 1.7-2.9L13.7 4.2a2 2 0 0 0-3.4 0z"/>
+        <path d="M12 9.5v4.3M12 17h.01"/>
+      </symbol>
+
+      <symbol id="icon-history" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M3.5 12a8.5 8.5 0 1 0 2.5-6L3.5 8.5"/>
+        <path d="M3.5 4v4.5H8"/>
+        <path d="M12 7.8V12l3 1.8"/>
+      </symbol>
+
+      <symbol id="icon-x" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M6 6l12 12M18 6L6 18"/>
+      </symbol>
+
+      <symbol id="icon-chevron-right" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M9 6l6 6-6 6"/>
+      </symbol>
+    </defs>
+  </svg>
+
+  <!-- Top SOC Command Bar -->
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <svg class="brand-mark" width="38" height="38" aria-hidden="true" focusable="false">
+          <use href="#icon-brand-shield"></use>
+        </svg>
+        <div class="brand-text">
+          <div class="brand-title-row">
+            <h1 class="brand-name">SentinelOps <span class="brand-accent">AI</span></h1>
+            <span class="console-tag">SOC CONSOLE</span>
+          </div>
+          <p class="brand-subtitle">Incident Simulation &amp; Live AI Triage Operations</p>
+        </div>
+      </div>
+
+      <div class="topbar-status-cluster">
+        <div class="pill pill-simulation" title="All telemetry events and incidents are simulated. No external infrastructure changes or remediation actions are executed.">
+          <svg class="icon" width="15" height="15" aria-hidden="true" focusable="false">
+            <use href="#icon-shield-sim"></use>
+          </svg>
+          <span>Simulation Sandbox</span>
+          <span class="pill-divider" aria-hidden="true"></span>
+          <span class="pill-sub">No External Actions</span>
+        </div>
+
+        <div id="status-pill" class="pill pill-inference" data-state="loading" role="status" aria-live="polite">
+          <span class="status-dot" aria-hidden="true"></span>
+          <div class="inference-copy">
+            <span id="status-label" class="inference-state">Checking Inference…</span>
+            <span id="status-meta" class="inference-meta">—</span>
+          </div>
+          <button id="btn-refresh-status" class="icon-btn icon-btn-subtle" type="button" aria-label="Refresh AI inference status" title="Refresh inference status">
+            <svg class="icon" width="14" height="14" aria-hidden="true" focusable="false">
+              <use href="#icon-refresh"></use>
+            </svg>
+          </button>
+        </div>
+
+        <a id="btn-jump-history" class="btn btn-ghost btn-mobile-history" href="#history-sidebar">
+          <svg class="icon" width="15" height="15" aria-hidden="true" focusable="false">
+            <use href="#icon-history"></use>
+          </svg>
+          <span>History</span>
+          <span id="header-history-count" class="count-badge">0</span>
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <noscript>
+    <div class="noscript-banner" role="alert">
+      SentinelOps AI requires JavaScript to load live incident scenarios, telemetry charts, and AI investigation timelines.
+    </div>
+  </noscript>
+
+  <div class="app-shell">
+    <!-- Dismissible API / Error Banner Region -->
+    <div id="banner-region" class="banner-region" aria-live="assertive"></div>
+
+    <!-- 5 Incident Simulation Choices -->
+    <section class="scenarios-section" aria-labelledby="scenarios-heading">
+      <div class="section-bar">
+        <div class="section-bar-left">
+          <h2 id="scenarios-heading" class="eyebrow">Simulated Incident Scenarios</h2>
+          <span id="scenarios-count" class="meta-chip">Loading…</span>
+        </div>
+        <div class="section-bar-right">
+          <span class="legend-inline">
+            <span class="legend-swatch swatch-amber" aria-hidden="true"></span>
+            Simulated Telemetry
+          </span>
+          <span class="legend-inline">
+            <span class="legend-swatch swatch-cyan" aria-hidden="true"></span>
+            Live AI Inference
+          </span>
+        </div>
+      </div>
+
+      <nav aria-label="Incident simulation choices">
+        <div id="scenarios-grid" class="scenarios-grid" role="list">
+          <div class="scenario-skeleton" aria-hidden="true"></div>
+          <div class="scenario-skeleton" aria-hidden="true"></div>
+          <div class="scenario-skeleton" aria-hidden="true"></div>
+          <div class="scenario-skeleton" aria-hidden="true"></div>
+          <div class="scenario-skeleton" aria-hidden="true"></div>
+        </div>
+      </nav>
+    </section>
+
+    <!-- Primary Operations Layout -->
+    <div class="ops-grid">
+      <main id="main-content" class="ops-main">
+        <!-- Telemetry & Launch Card -->
+        <section id="telemetry-panel" class="panel telemetry-panel" aria-labelledby="telemetry-title">
+          <div class="telemetry-header">
+            <div class="telemetry-title-group">
+              <div class="telemetry-eyebrow-row">
+                <span class="origin-tag origin-sim">SIMULATED TELEMETRY</span>
+                <span id="telemetry-service" class="mono-chip">—</span>
+                <span id="telemetry-severity" class="severity-badge" data-level="unknown">—</span>
+              </div>
+              <div class="telemetry-heading-row">
+                <span id="telemetry-scenario-icon" class="scenario-icon-lg" aria-hidden="true"></span>
+                <h2 id="telemetry-title" class="panel-title">Select an Incident Scenario</h2>
+              </div>
+              <p id="telemetry-summary" class="panel-summary">Waiting for scenario definitions from the local SentinelOps API.</p>
+            </div>
+
+            <div class="telemetry-cta-group">
+              <button id="btn-run-investigation" class="btn btn-primary btn-run" type="button" disabled>
+                <svg class="icon btn-run-icon" width="16" height="16" aria-hidden="true" focusable="false">
+                  <use href="#icon-sparkles"></use>
+                </svg>
+                <span id="btn-run-label">Run AI Investigation</span>
+              </button>
+              <p id="run-readiness-note" class="cta-subnote">Triggers live model inference on this simulated incident.</p>
+            </div>
+          </div>
+
+          <!-- Chart Controls & Interactive Stage -->
+          <div class="chart-toolbar">
+            <div class="chart-legend" aria-label="Chart legend">
+              <span class="chart-legend-item">
+                <span class="line-sample line-cyan" aria-hidden="true"></span>
+                <span id="chart-metric-legend">Telemetry Series</span>
+              </span>
+              <span class="chart-legend-item">
+                <span class="line-sample line-amber-dash" aria-hidden="true"></span>
+                <span id="chart-threshold-legend">Threshold</span>
+              </span>
+              <span class="chart-legend-item">
+                <span class="dot-sample dot-breach" aria-hidden="true"></span>
+                <span>Threshold Breach</span>
+              </span>
+              <span id="chart-mean-legend-item" class="chart-legend-item" hidden>
+                <span class="line-sample line-emerald-dash" aria-hidden="true"></span>
+                <span id="chart-mean-legend">Reported Mean</span>
+              </span>
+            </div>
+
+            <div class="chart-controls">
+              <label class="toggle-chip">
+                <input id="toggle-threshold-zone" type="checkbox" checked>
+                <span>Breach Zone</span>
+              </label>
+              <label id="toggle-mean-wrap" class="toggle-chip" hidden>
+                <input id="toggle-mean-overlay" type="checkbox" checked>
+                <span>AI Mean Line</span>
+              </label>
+            </div>
+          </div>
+
+          <div class="chart-well">
+            <div id="telemetry-chart-stage" class="chart-stage" tabindex="0" role="region" aria-label="Interactive simulated telemetry chart. Use left and right arrow keys to inspect individual data points."></div>
+            <div id="telemetry-tooltip" class="chart-tooltip" role="status" aria-hidden="true" hidden></div>
+          </div>
+
+          <div class="chart-footer">
+            <div id="telemetry-point-readout" class="point-readout" aria-live="polite">
+              Hover or focus the chart and use arrow keys to inspect telemetry points.
+            </div>
+            <div id="telemetry-stats-strip" class="series-stats-strip" aria-label="Simulated series metrics"></div>
+          </div>
+        </section>
+
+        <!-- Live Investigation Workspace -->
+        <section id="investigation-panel" class="panel investigation-panel" aria-labelledby="investigation-heading">
+          <!-- Standby View (when no investigation is selected) -->
+          <div id="investigation-standby" class="standby-view">
+            <div class="standby-emblem" aria-hidden="true">
+              <svg width="28" height="28" aria-hidden="true" focusable="false">
+                <use href="#icon-cpu"></use>
+              </svg>
+            </div>
+            <h2 id="investigation-heading" class="standby-title">Investigation Workspace Ready</h2>
+            <p class="standby-copy">
+              Selected scenario: <strong id="standby-scenario-name">—</strong>. Launch a live AI investigation to inspect streaming triage steps, telemetry breach analysis, cited evidence, runbook matches, and advisory remediation playbooks.
+            </p>
+            <p id="standby-model-note" class="standby-meta">All incident signals are simulated; AI inference runs live without executing external actions.</p>
+            <div class="standby-actions">
+              <button id="btn-standby-run" class="btn btn-primary" type="button" disabled>
+                <svg class="icon" width="15" height="15" aria-hidden="true" focusable="false">
+                  <use href="#icon-play"></use>
+                </svg>
+                <span>Start Simulated Investigation</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Active / Historical Report View -->
+          <div id="investigation-report" class="report-view" hidden>
+            <div class="report-header">
+              <div class="report-header-main">
+                <div class="report-badges-row">
+                  <span id="report-status-badge" class="report-status-badge" data-status="running">Running</span>
+                  <span class="origin-tag origin-ai">LIVE AI INFERENCE REPORT</span>
+                  <span id="report-elapsed" class="elapsed-chip" hidden>0s</span>
+                </div>
+                <div class="report-title-row">
+                  <h2 class="panel-title">Investigation Report</h2>
+                  <button id="btn-copy-id" class="id-copy-btn" type="button" title="Copy investigation ID">
+                    <span id="report-id-text" class="mono-id">—</span>
+                    <svg class="icon" width="13" height="13" aria-hidden="true" focusable="false">
+                      <use href="#icon-copy"></use>
+                    </svg>
+                  </button>
+                </div>
+                <dl class="report-meta-strip">
+                  <div class="meta-pair">
+                    <dt>Scenario</dt>
+                    <dd id="report-scenario-badge">—</dd>
+                  </div>
+                  <div class="meta-pair">
+                    <dt>Created (UTC)</dt>
+                    <dd id="report-created">—</dd>
+                  </div>
+                  <div class="meta-pair">
+                    <dt>Inference Model</dt>
+                    <dd id="report-model">—</dd>
+                  </div>
+                </dl>
+              </div>
+
+              <div class="report-export-bar" role="group" aria-label="Export investigation report">
+                <button id="btn-export-json" class="btn btn-secondary btn-sm" type="button">
+                  <svg class="icon" width="14" height="14" aria-hidden="true" focusable="false">
+                    <use href="#icon-file-code"></use>
+                  </svg>
+                  <span>JSON</span>
+                </button>
+                <button id="btn-export-md" class="btn btn-secondary btn-sm" type="button">
+                  <svg class="icon" width="14" height="14" aria-hidden="true" focusable="false">
+                    <use href="#icon-download"></use>
+                  </svg>
+                  <span>Markdown</span>
+                </button>
+                <button id="btn-copy-summary" class="btn btn-ghost btn-sm" type="button">
+                  <svg class="icon" width="14" height="14" aria-hidden="true" focusable="false">
+                    <use href="#icon-copy"></use>
+                  </svg>
+                  <span>Copy Brief</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- Transient Polling Warning -->
+            <div id="report-poll-banner" class="inline-callout callout-amber" role="alert" hidden>
+              <svg class="icon callout-icon" width="16" height="16" aria-hidden="true" focusable="false">
+                <use href="#icon-alert"></use>
+              </svg>
+              <div class="callout-body">
+                <strong>Live update interrupted.</strong>
+                <span id="report-poll-error">Could not reach the investigation endpoint.</span>
+              </div>
+              <button id="btn-resume-poll" class="btn btn-secondary btn-xs" type="button">Resume Polling</button>
+            </div>
+
+            <!-- Report Failure Callout -->
+            <div id="report-error-callout" class="inline-callout callout-danger" role="alert" hidden>
+              <svg class="icon callout-icon" width="18" height="18" aria-hidden="true" focusable="false">
+                <use href="#icon-alert"></use>
+              </svg>
+              <div class="callout-body">
+                <strong>Investigation Reported an Error</strong>
+                <p id="report-error-message"></p>
+              </div>
+            </div>
+
+            <!-- Reported Telemetry Analysis KPI Strip -->
+            <div class="subpanel">
+              <div class="subpanel-header">
+                <h3 class="subpanel-title">
+                  <svg class="icon" width="15" height="15" aria-hidden="true" focusable="false">
+                    <use href="#icon-activity"></use>
+                  </svg>
+                  <span>Reported Telemetry Analysis</span>
+                </h3>
+                <span class="subpanel-note">Values returned directly by the investigation report</span>
+              </div>
+              <div id="report-analysis-grid" class="kpi-grid"></div>
+            </div>
+
+            <!-- Conclusion & Advisory Remediation -->
+            <div class="report-two-col">
+              <section class="subpanel conclusion-card" aria-labelledby="conclusion-heading">
+                <div class="subpanel-header">
+                  <h3 id="conclusion-heading" class="subpanel-title">
+                    <svg class="icon icon-cyan" width="15" height="15" aria-hidden="true" focusable="false">
+                      <use href="#icon-sparkles"></use>
+                    </svg>
+                    <span>AI Root-Cause Conclusion</span>
+                  </h3>
+                  <span id="report-conclusion-model" class="mono-chip-subtle">Live Inference</span>
+                </div>
+                <div id="report-conclusion-content" class="conclusion-content"></div>
+              </section>
+
+              <section class="subpanel remediation-card" aria-labelledby="remediation-heading">
+                <div class="subpanel-header">
+                  <h3 id="remediation-heading" class="subpanel-title">
+                    <svg class="icon icon-amber" width="15" height="15" aria-hidden="true" focusable="false">
+                      <use href="#icon-wrench"></use>
+                    </svg>
+                    <span>Advisory Remediation</span>
+                  </h3>
+                  <span id="report-actions-count" class="count-badge">0</span>
+                </div>
+                <p class="advisory-disclaimer">Simulation review checklist only — no external changes are executed.</p>
+                <ol id="report-actions-list" class="remediation-list"></ol>
+              </section>
+            </div>
+
+            <!-- Live Investigation Timeline -->
+            <section class="subpanel timeline-panel" aria-labelledby="timeline-heading">
+              <div class="subpanel-header">
+                <h3 id="timeline-heading" class="subpanel-title">
+                  <svg class="icon icon-cyan" width="15" height="15" aria-hidden="true" focusable="false">
+                    <use href="#icon-clock"></use>
+                  </svg>
+                  <span>Investigation Timeline</span>
+                </h3>
+                <span id="report-steps-count" class="count-badge">0 steps</span>
+              </div>
+              <ol id="report-timeline-list" class="timeline-list" aria-live="polite"></ol>
+            </section>
+
+            <!-- Cited Evidence & Knowledge Citations -->
+            <div class="report-two-col">
+              <section class="subpanel" aria-labelledby="evidence-heading">
+                <div class="subpanel-header">
+                  <h3 id="evidence-heading" class="subpanel-title">
+                    <svg class="icon icon-amber" width="15" height="15" aria-hidden="true" focusable="false">
+                      <use href="#icon-terminal"></use>
+                    </svg>
+                    <span>Collected Evidence</span>
+                  </h3>
+                  <span id="report-evidence-count" class="count-badge">0</span>
+                </div>
+                <div id="report-evidence-list" class="card-stack"></div>
+              </section>
+
+              <section class="subpanel" aria-labelledby="citations-heading">
+                <div class="subpanel-header">
+                  <h3 id="citations-heading" class="subpanel-title">
+                    <svg class="icon icon-cyan" width="15" height="15" aria-hidden="true" focusable="false">
+                      <use href="#icon-book"></use>
+                    </svg>
+                    <span>Runbook &amp; Knowledge Citations</span>
+                  </h3>
+                  <span id="report-citations-count" class="count-badge">0</span>
+                </div>
+                <div id="report-citations-list" class="card-stack"></div>
+              </section>
+            </div>
+          </div>
+        </section>
+      </main>
+
+      <!-- Investigation History Sidebar -->
+      <aside id="history-sidebar" class="panel history-sidebar" aria-labelledby="history-heading">
+        <div class="history-header">
+          <div class="history-title-group">
+            <h2 id="history-heading" class="subpanel-title">
+              <svg class="icon icon-cyan" width="16" height="16" aria-hidden="true" focusable="false">
+                <use href="#icon-history"></use>
+              </svg>
+              <span>Investigation History</span>
+            </h2>
+            <span id="history-count" class="count-badge">0</span>
+          </div>
+          <div class="history-header-actions">
+            <span id="history-running-pill" class="running-mini-pill" hidden>0 running</span>
+            <button id="btn-refresh-history" class="icon-btn" type="button" aria-label="Refresh investigation history" title="Refresh history">
+              <svg class="icon" width="14" height="14" aria-hidden="true" focusable="false">
+                <use href="#icon-refresh"></use>
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        <div class="history-filters" role="group" aria-label="Filter investigation history">
+          <button id="filter-history-all" class="filter-tab" type="button" aria-pressed="true">All Scenarios</button>
+          <button id="filter-history-scenario" class="filter-tab" type="button" aria-pressed="false">Selected Scenario</button>
+        </div>
+
+        <div id="history-list" class="history-list" role="list">
+          <div class="history-skeleton" aria-hidden="true"></div>
+          <div class="history-skeleton" aria-hidden="true"></div>
+          <div class="history-skeleton" aria-hidden="true"></div>
+        </div>
+      </aside>
+    </div>
+
+    <footer class="console-footer">
+      <div class="footer-left">
+        <span class="footer-brand">SentinelOps AI</span>
+        <span class="footer-sep" aria-hidden="true">·</span>
+        <span>All scenarios and telemetry streams are controlled simulations.</span>
+      </div>
+      <div class="footer-right">
+        <span>Advisory triage only — zero external actions performed.</span>
+      </div>
+    </footer>
+  </div>
+
+  <!-- Screen Reader Live Announcements & Visual Toasts -->
+  <div id="sr-announcer" class="sr-only" aria-live="polite" aria-atomic="true"></div>
+  <div id="toast-region" class="toast-region" aria-live="polite" aria-atomic="false"></div>
+</body>
+</html>

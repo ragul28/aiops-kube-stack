@@ -1,0 +1,122 @@
+resource "aws_s3vectors_vector_bucket" "sentinel" {
+  count              = var.sentinel ? 1 : 0
+  region             = var.region
+  vector_bucket_name = "${var.name}-${var.account}-vectors"
+  force_destroy      = true
+}
+
+resource "aws_s3vectors_index" "runbooks" {
+  count              = var.sentinel ? 1 : 0
+  vector_bucket_name = aws_s3vectors_vector_bucket.sentinel[count.index].vector_bucket_name
+  index_name         = "runbooks"
+  data_type          = "float32"
+  dimension          = 384
+  distance_metric    = "cosine"
+}
+
+resource "aws_s3_bucket" "reports" {
+  count         = var.sentinel ? 1 : 0
+  region        = var.region
+  bucket        = "${var.name}-${var.account}-reports"
+  force_destroy = true
+}
+
+resource "aws_s3_bucket_public_access_block" "reports" {
+  count                   = var.sentinel ? 1 : 0
+  bucket                  = aws_s3_bucket.reports[count.index].id
+  block_public_acls       = true
+  block_public_policy     = true
+  ignore_public_acls      = true
+  restrict_public_buckets = true
+}
+
+resource "aws_s3_bucket_server_side_encryption_configuration" "reports" {
+  count  = var.sentinel ? 1 : 0
+  bucket = aws_s3_bucket.reports[count.index].id
+
+  rule {
+    apply_server_side_encryption_by_default {
+      sse_algorithm = "AES256"
+    }
+  }
+}
+
+resource "aws_dynamodb_table" "investigations" {
+  count        = var.sentinel ? 1 : 0
+  name         = "${var.name}-investigations"
+  billing_mode = "PAY_PER_REQUEST"
+  hash_key     = "id"
+
+  attribute {
+    name = "id"
+    type = "S"
+  }
+}
+
+resource "aws_eks_addon" "pod_identity" {
+  count        = var.sentinel ? 1 : 0
+  cluster_name = aws_eks_cluster.main.name
+  addon_name   = "eks-pod-identity-agent"
+  depends_on   = [aws_eks_node_group.pool["cpu"]]
+}
+
+resource "aws_iam_role" "sentinel" {
+  count       = var.sentinel ? 1 : 0
+  name_prefix = "${substr(var.name, 0, 28)}-sentinel-"
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect    = "Allow"
+      Principal = { Service = "pods.eks.amazonaws.com" }
+      Action    = ["sts:AssumeRole", "sts:TagSession"]
+      Condition = {
+        StringEquals = {
+          "aws:RequestTag/eks-cluster-arn"            = aws_eks_cluster.main.arn
+          "aws:RequestTag/kubernetes-namespace"       = "sentinel"
+          "aws:RequestTag/kubernetes-service-account" = "sentinel"
+        }
+      }
+    }]
+  })
+}
+
+resource "aws_iam_role_policy" "sentinel" {
+  count = var.sentinel ? 1 : 0
+  name  = "sentinel-storage"
+  role  = aws_iam_role.sentinel[count.index].name
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect   = "Allow"
+        Action   = ["s3vectors:PutVectors", "s3vectors:QueryVectors", "s3vectors:GetVectors"]
+        Resource = aws_s3vectors_index.runbooks[count.index].index_arn
+      },
+      {
+        Effect   = "Allow"
+        Action   = "s3:PutObject"
+        Resource = "${aws_s3_bucket.reports[count.index].arn}/reports/*"
+      },
+      {
+        Effect   = "Allow"
+        Action   = ["dynamodb:PutItem", "dynamodb:GetItem", "dynamodb:Scan"]
+        Resource = aws_dynamodb_table.investigations[count.index].arn
+      }
+    ]
+  })
+}
+
+resource "aws_eks_pod_identity_association" "sentinel" {
+  count                = var.sentinel ? 1 : 0
+  cluster_name         = aws_eks_cluster.main.name
+  namespace            = "sentinel"
+  service_account      = "sentinel"
+  role_arn             = aws_iam_role.sentinel[count.index].arn
+  disable_session_tags = false
+  depends_on           = [aws_eks_addon.pod_identity, aws_iam_role_policy.sentinel]
+}
+
+output "vector_bucket" { value = one(aws_s3vectors_vector_bucket.sentinel[*].vector_bucket_name) }
+output "vector_index" { value = one(aws_s3vectors_index.runbooks[*].index_name) }
+output "report_bucket" { value = one(aws_s3_bucket.reports[*].bucket) }
+output "table" { value = one(aws_dynamodb_table.investigations[*].name) }

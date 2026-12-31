@@ -1,0 +1,214 @@
+import json
+from math import sqrt
+import re
+from threading import Event
+from time import monotonic, sleep
+import unittest
+from unittest.mock import Mock, patch
+from zlib import crc32
+
+from fastapi.testclient import TestClient
+import httpx
+
+from sentinel.scenarios import EVIDENCE, RUNBOOKS, SCENARIOS
+from sentinel.server import DIMENSIONS, Nemotron, Settings, Storage, create_app
+
+
+SETTINGS = Settings(
+    "us-east-1", "test-vectors", "test-index", "test-reports", "test-history", "http://nemotron:8000/v1", "nemotron"
+)
+
+
+class InvestigationTests(unittest.TestCase):
+    def setUp(self):
+        self.dynamo = Mock()
+        self.vectors = Mock()
+        self.s3 = Mock()
+        self.items = {}
+        self.index = []
+        self.model_requests = []
+
+        def put_item(TableName, Item):
+            self.items[Item["id"]["S"]] = Item
+
+        def get_item(TableName, Key, ConsistentRead):
+            return {"Item": self.items.get(Key["id"]["S"])}
+
+        def paginate(**_):
+            items = list(self.items.values())
+            return [{"Items": items[:1]}, {"Items": items[1:]}]
+
+        def put_vectors(vectorBucketName, indexName, vectors):
+            self.index = vectors
+
+        def query_vectors(vectorBucketName, indexName, topK, queryVector, returnMetadata, returnDistance):
+            vector = queryVector["float32"]
+            matches = [
+                {
+                    "key": stored["key"],
+                    "distance": 1 - sum(a * b for a, b in zip(vector, stored["data"]["float32"])),
+                    "metadata": stored["metadata"],
+                }
+                for stored in self.index
+            ]
+            return {"vectors": sorted(matches, key=lambda match: match["distance"])[:topK]}
+
+        def embed(texts):
+            for text in [texts] if isinstance(texts, str) else texts:
+                counts = [0.0] * DIMENSIONS
+                for word in re.findall(r"[a-z][a-z0-9]+", text.lower()):
+                    counts[crc32(word.encode("ascii")) % DIMENSIONS] += 1
+                norm = sqrt(sum(count * count for count in counts))
+                yield Mock(tolist=lambda: [count / norm for count in counts])
+
+        self.dynamo.put_item.side_effect = put_item
+        self.dynamo.get_item.side_effect = get_item
+        self.dynamo.get_paginator.return_value.paginate.side_effect = paginate
+        self.vectors.put_vectors.side_effect = put_vectors
+        self.vectors.query_vectors.side_effect = query_vectors
+        clients = {"dynamodb": self.dynamo, "s3vectors": self.vectors, "s3": self.s3}
+        with (
+            patch("sentinel.server.boto3.session.Session") as session,
+            patch("sentinel.server.TextEmbedding") as embedding,
+        ):
+            session.return_value.client.side_effect = lambda service, **_: clients[service]
+            embedding.return_value.passage_embed.side_effect = embed
+            embedding.return_value.query_embed.side_effect = embed
+            self.storage = Storage(SETTINGS)
+
+    def serve(self, handler=None):
+        model = Nemotron(SETTINGS)
+        model.client.close()
+        model.client = httpx.Client(
+            base_url=SETTINGS.model_url + "/",
+            transport=httpx.MockTransport(handler or self.inference),
+        )
+        client = self.enterContext(TestClient(create_app(SETTINGS, self.storage, model)))
+        self.until(lambda: client.get("/health").status_code == 200)
+        return client
+
+    def inference(self, request, *, native=True, grounded=True):
+        if request.url.path == "/v1/models":
+            return httpx.Response(200, json={"data": [{"id": SETTINGS.model_name}]})
+        payload = json.loads(request.content)
+        self.model_requests.append(payload)
+        context = json.loads(payload["messages"][1]["content"].splitlines()[0])
+        scenario_id = context["scenario"]["id"]
+        summary = any("WebAssembly result is" in message["content"] for message in payload["messages"])
+        decision = {"name": "analyze_series", "arguments": {"scenario": scenario_id}}
+        if summary:
+            evidence_id = context["evidence"][0]["id"] if grounded else "invented"
+            content = {
+                "conclusion": f"Synthetic cause grounded in {evidence_id}.",
+                "actions": ["Inspect the synthetic evidence."],
+                "evidence_ids": [evidence_id],
+                "citation_ids": [context["runbooks"][0]["id"]],
+            }
+            message = {"content": json.dumps(content)}
+        elif "tools" in payload:
+            if not native:
+                return httpx.Response(400, json={"error": "Native tool parser unavailable."})
+            function = {**decision, "arguments": json.dumps(decision["arguments"])}
+            message = {"tool_calls": [{"type": "function", "id": "call-1", "function": function}]}
+        else:
+            message = {"content": f"```json\n{json.dumps(decision)}\n```"}
+        return httpx.Response(200, json={"choices": [{"message": message}]})
+
+    def until(self, condition):
+        deadline = monotonic() + 4
+        while monotonic() < deadline:
+            if result := condition():
+                return result
+            sleep(0.01)
+        self.fail("Condition was not reached before timeout.")
+
+    def start(self, client, scenario):
+        response = client.post("/api/investigations", json={"scenario": scenario})
+        self.assertEqual(response.status_code, 202, response.text)
+        return response.json()["id"]
+
+    def finish(self, client, report_id):
+        def terminal_state():
+            response = client.get(f"/api/investigations/{report_id}")
+            self.assertEqual(response.status_code, 200, response.text)
+            report = response.json()
+            return report if report["status"] != "running" else None
+
+        return self.until(terminal_state)
+
+    def test_all_scenarios_retrieve_and_archive_grounded_reports(self):
+        client = self.serve()
+        self.assertEqual(client.get("/api/scenarios").json(), SCENARIOS)
+        self.assertEqual(client.get("/api/status").json(), {"model": "nemotron", "region": "us-east-1", "ready": True})
+        self.assertEqual(len(self.index), len(RUNBOOKS))
+        report_ids = []
+        for scenario in SCENARIOS:
+            with self.subTest(scenario=scenario["id"]):
+                report_id = self.start(client, scenario["id"])
+                report_ids.append(report_id)
+                report = self.finish(client, report_id)
+                self.assertEqual(report["status"], "complete", report)
+                self.assertEqual(report["evidence"], EVIDENCE[scenario["id"]])
+                self.assertEqual(report["citations"][0]["id"], scenario["id"])
+                self.assertAlmostEqual(report["analysis"]["peak"], max(scenario["series"]))
+                archive_args = self.s3.put_object.call_args.kwargs
+                self.assertEqual(archive_args["Key"], f"reports/{report_id}.json")
+                archive = json.loads(archive_args["Body"])
+                self.assertEqual(archive.pop("scenario_snapshot"), scenario)
+                grounding = archive.pop("grounding")
+                self.assertEqual(grounding["citation_ids"], [scenario["id"]])
+                self.assertEqual(grounding["evidence_ids"], [report["evidence"][0]["id"]])
+                self.assertEqual(archive, report)
+
+        query = self.vectors.query_vectors.call_args.kwargs
+        vector = query["queryVector"]["float32"]
+        self.assertEqual(len(vector), DIMENSIONS)
+        self.assertAlmostEqual(sqrt(sum(x * x for x in vector)), 1)
+        self.assertTrue(query["returnMetadata"])
+        self.assertTrue(query["returnDistance"])
+        self.assertEqual(len(self.model_requests), 2 * len(SCENARIOS))
+        self.assertEqual([report["id"] for report in client.get("/api/investigations").json()], report_ids[::-1])
+        self.assertEqual(client.post("/api/investigations", json={"scenario": "unknown"}).status_code, 404)
+        self.assertEqual(client.get("/api/investigations/not-a-uuid").status_code, 404)
+
+    def test_model_must_generate_a_valid_structured_decision_and_grounding(self):
+        client = self.serve(lambda request: self.inference(request, native=False, grounded=False))
+        with self.assertLogs("sentinel.server", "INFO"):
+            report = self.finish(client, self.start(client, "batch"))
+        self.assertEqual(report["status"], "failed")
+        self.assertIn("Nemotron report", report["error"])
+        self.assertNotIn("conclusion", report)
+        self.assertTrue(any("structured tool call" in step["detail"] for step in report["steps"]))
+        self.s3.put_object.assert_not_called()
+
+    def test_running_reports_are_pollable_and_job_count_is_bounded(self):
+        release = Event()
+
+        def inference(request):
+            if request.url.path == "/v1/chat/completions" and not release.wait(3):
+                raise RuntimeError("Test did not release the investigation workers.")
+            return self.inference(request)
+
+        client = self.serve(inference)
+        try:
+            report_ids = [self.start(client, scenario) for scenario in ("batch", "api")]
+            for report_id in report_ids:
+                self.assertEqual(client.get(f"/api/investigations/{report_id}").json()["status"], "running")
+            self.assertEqual(client.post("/api/investigations", json={"scenario": "infra"}).status_code, 429)
+        finally:
+            release.set()
+        for report_id in report_ids:
+            self.assertEqual(self.finish(client, report_id)["status"], "complete")
+
+    def test_archive_failure_does_not_publish_a_complete_report(self):
+        self.s3.put_object.side_effect = RuntimeError("S3 test failure")
+        client = self.serve()
+        with self.assertLogs("sentinel.server", "ERROR"):
+            report = self.finish(client, self.start(client, "api"))
+        self.assertEqual(report["status"], "failed")
+        self.assertIn("S3 evidence archive", report["error"])
+        self.assertNotIn("conclusion", report)
+
+
+if __name__ == "__main__":
+    unittest.main()

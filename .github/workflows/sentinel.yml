@@ -1,0 +1,87 @@
+name: SentinelOps
+on:
+  push:
+    branches: [main]
+    paths: ['sentinel/**', 'gitops/**', 'infra/**', '.github/workflows/sentinel.yml', '.dockerignore']
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: sentinel-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: |
+          pip install -r sentinel/requirements.txt
+          python -m unittest discover -s sentinel -t . -v
+          kubectl kustomize gitops/sentinel > "$RUNNER_TEMP/resources.yaml"
+          helm lint infra/gitops/bootstrap
+          docker build -f sentinel/Dockerfile -t sentinel:verified .
+          docker run --rm --entrypoint python sentinel:verified -c "import sentinel.server"
+          docker save sentinel:verified -o "$RUNNER_TEMP/sentinel.tar"
+      - if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: sentinel-${{ github.sha }}
+          path: ${{ runner.temp }}/sentinel.tar
+          retention-days: 1
+  publish:
+    needs: verify
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.SENTINEL_ROLE != ''
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+      contents: read
+    outputs:
+      digest: ${{ steps.push.outputs.digest }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: sentinel-${{ github.sha }}
+      - uses: aws-actions/configure-aws-credentials@v5
+        with:
+          role-to-assume: ${{ vars.SENTINEL_ROLE }}
+          aws-region: ${{ vars.SENTINEL_REGION }}
+          mask-aws-account-id: true
+      - id: push
+        env:
+          REPOSITORY: ${{ vars.SENTINEL_REPOSITORY }}
+        run: |
+          set -euo pipefail
+          registry="$(aws sts get-caller-identity --query Account --output text).dkr.ecr.$AWS_REGION.amazonaws.com"
+          aws ecr get-login-password | docker login -u AWS --password-stdin "$registry"
+          docker load -i sentinel.tar
+          tag="$GITHUB_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          docker tag sentinel:verified "$registry/$REPOSITORY:$tag"
+          docker push "$registry/$REPOSITORY:$tag"
+          digest=$(aws ecr describe-images --repository-name "$REPOSITORY" --image-ids "imageTag=$tag" --query 'imageDetails[0].imageDigest' --output text)
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+  promote:
+    needs: publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Record the immutable digest for Flux
+        env:
+          DIGEST: ${{ needs.publish.outputs.digest }}
+        run: |
+          set -euo pipefail
+          [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
+          sed -i -E "s/@sha256:[0-9a-f]{64}/@$DIGEST/" gitops/sentinel/api.yaml
+          grep -q "@$DIGEST" gitops/sentinel/api.yaml
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add gitops/sentinel/api.yaml
+          git diff --cached --quiet && exit 0
+          git commit -m "Deploy SentinelOps ${GITHUB_SHA:0:8}"
+          git push origin HEAD:main

@@ -1,0 +1,4 @@
+apiVersion: v2
+name: sentinel-sync
+version: 0.1.0
+description: Namespaced Flux reconciliation for SentinelOps

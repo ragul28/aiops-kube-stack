@@ -1,0 +1,1 @@
+Terraform provisions AWS resources and bootstraps Flux. CI builds the application for ECR. Use FastAPI with a private OpenAI-compatible model endpoint. Restrict agent tools to simulated observations and an isolated calculation with no host imports. Use dedicated pod identity for storage.

@@ -1,0 +1,3 @@
+- [ ] Validate Terraform and apply the AWS and GitOps roots.
+- [ ] Verify image publication, reconciliation and GPU inference.
+- [ ] Verify sandbox isolation, vector citations and stored reports for five UI scenarios.

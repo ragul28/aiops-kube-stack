@@ -28,6 +28,11 @@ variable "name" {
   }
 }
 
+variable "sentinel" {
+  type    = bool
+  default = false
+}
+
 variable "gpu" {
   type    = bool
   default = true
@@ -141,9 +146,9 @@ resource "aws_eks_node_group" "pool" {
   node_role_arn   = aws_iam_role.service["node"].arn
   subnet_ids      = aws_subnet.nodes[*].id
   capacity_type   = each.key == "gpu" ? "SPOT" : "ON_DEMAND"
-  instance_types  = each.key == "gpu" ? ["g4dn.xlarge", "g6.xlarge", "g5.xlarge"] : ["t3.medium"]
+  instance_types  = each.key == "gpu" ? (var.sentinel ? ["g6e.2xlarge", "g6e.xlarge"] : ["g4dn.xlarge", "g6.xlarge", "g5.xlarge"]) : (var.sentinel ? ["t3.large"] : ["t3.medium"])
   ami_type        = each.key == "gpu" ? "AL2023_x86_64_NVIDIA" : "AL2023_x86_64_STANDARD"
-  disk_size       = each.key == "gpu" ? 50 : 20
+  disk_size       = each.key == "gpu" ? (var.sentinel ? 160 : 50) : (var.sentinel ? 40 : 20)
   scaling_config {
     min_size     = each.key == "gpu" ? 0 : 1
     desired_size = 1

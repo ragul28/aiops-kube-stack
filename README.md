@@ -1,9 +1,11 @@
-# AIOps Kube Stack
+# SentinelOps AI
 
-Estimate worker count from requests per second using a synthetic regression model. Start with [the walkthrough](docs/start.md), then read [model and API](docs/model.md), [operations](docs/operations.md) and [development](docs/development.md).
+Investigate five simulated incidents using a private dashboard on EKS. Nemotron 3.5 Lightning requests a WebAssembly tool, evaluates the result against telemetry and runbooks retrieved from S3 Vectors, and recommends actions. The demo never changes the systems described in the incidents.
 
-Review the [requirements](specs/001-prediction/spec.md), [design](specs/001-prediction/plan.md) and [verification status](specs/001-prediction/tasks.md).
+- [Deploy, review and remove SentinelOps](docs/sentinelops.md)
+- [Investigation API](docs/sentinel-api.md)
+- [Spec and checks](specs/004-sentinelops/spec.md)
 
-[Provision the hybrid EKS sandbox with Terraform](docs/terraform.md)
+## Earlier infrastructure exercise
 
-[Review the live sandbox test results](docs/verification.md)
+The original [CPU demand estimator](docs/start.md) and [CUDA smoke test](docs/verification.md) remain independent examples. Their [Terraform walkthrough](docs/terraform.md) uses a separate deployment path. Keep their state separate from SentinelOps.

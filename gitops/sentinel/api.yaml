@@ -1,0 +1,72 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: sentinel
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: sentinel
+spec:
+  selector:
+    app: sentinel
+  ports:
+    - name: http
+      port: 80
+      targetPort: 8080
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: sentinel
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: sentinel
+  template:
+    metadata:
+      labels:
+        app: sentinel
+    spec:
+      serviceAccountName: sentinel
+      automountServiceAccountToken: false
+      nodeSelector:
+        eks.amazonaws.com/nodegroup: cpu
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: api
+          image: ${registry}@sha256:0000000000000000000000000000000000000000000000000000000000000000
+          securityContext:
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities: {drop: ["ALL"]}
+          ports:
+            - containerPort: 8080
+          resources:
+            requests: {cpu: 200m, memory: 256Mi}
+            limits: {cpu: "1", memory: 1Gi}
+          env:
+            - {name: AWS_REGION, value: "${region}"}
+            - {name: AWS_EC2_METADATA_DISABLED, value: "true"}
+            - {name: VECTOR_BUCKET, value: "${vector_bucket}"}
+            - {name: VECTOR_INDEX, value: "${vector_index}"}
+            - {name: REPORT_BUCKET, value: "${report_bucket}"}
+            - {name: TABLE, value: "${table}"}
+            - {name: MODEL_NAME, value: nemotron}
+            - {name: MODEL_URL, value: "http://nemotron:8000/v1"}
+          readinessProbe:
+            httpGet: {path: /live, port: 8080}
+            timeoutSeconds: 5
+          livenessProbe:
+            httpGet: {path: /live, port: 8080}
+            initialDelaySeconds: 45
+            timeoutSeconds: 5
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - name: tmp
+          emptyDir: {sizeLimit: 128Mi}

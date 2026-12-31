@@ -27,3 +27,16 @@ run "reject_open_endpoint" {
   variables { operator_cidr = "0.0.0.0/0" }
   expect_failures = [var.operator_cidr]
 }
+
+run "sentinel_gpu" {
+  command = plan
+  variables { sentinel = true }
+  assert {
+    condition     = alltrue([for type in aws_eks_node_group.pool["gpu"].instance_types : startswith(type, "g6e.")]) && aws_eks_node_group.pool["gpu"].disk_size >= 120
+    error_message = "Sentinel requires GPU memory for Nemotron and room for weights."
+  }
+  assert {
+    condition     = aws_s3vectors_index.runbooks[0].dimension == 384 && aws_eks_pod_identity_association.sentinel[0].namespace == "sentinel"
+    error_message = "Runbooks use the BGE embedding dimension and a scoped pod identity."
+  }
+}
