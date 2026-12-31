@@ -17,6 +17,7 @@ variable "settings" {
     vector_bucket = string
     vector_index  = string
     report_bucket = string
+    model_bucket  = string
     table         = string
   })
 }
@@ -67,7 +68,13 @@ resource "helm_release" "sync" {
     settings   = var.settings
     revision   = sha256(join("", [for f in sort(tolist(fileset("${path.module}/bootstrap/templates", "**"))) : filesha256("${path.module}/bootstrap/templates/${f}")]))
   })]
-  depends_on = [helm_release.flux, helm_release.nvidia, helm_release.metrics_server]
+  depends_on = [
+    helm_release.flux,
+    helm_release.nvidia,
+    helm_release.metrics_server,
+    helm_release.serving_gateway,
+    helm_release.keda,
+  ]
   lifecycle {
     precondition {
       condition     = startswith(var.settings.registry, "${split(":", var.context)[4]}.dkr.ecr.${split(":", var.context)[3]}.amazonaws.com/") && split(":", var.context)[3] == var.settings.region

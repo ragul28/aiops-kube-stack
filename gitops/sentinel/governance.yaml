@@ -1,0 +1,58 @@
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: nemotron
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: nemotron
+      kserve.io/component: workload
+---
+apiVersion: llm-d.ai/v1alpha2
+kind: InferenceObjective
+metadata:
+  name: sentinel-chat-high
+spec:
+  poolRef:
+    name: nemotron-inference-pool
+  priority: 100
+---
+apiVersion: llm-d.ai/v1alpha2
+kind: InferenceObjective
+metadata:
+  name: sentinel-investigation-standard
+spec:
+  poolRef:
+    name: nemotron-inference-pool
+  priority: 0
+---
+apiVersion: llm-d.ai/v1alpha2
+kind: InferenceModelRewrite
+metadata:
+  name: nemotron-canary
+spec:
+  poolRef:
+    name: nemotron-inference-pool
+  rules:
+    - matches:
+        - model:
+            type: Exact
+            value: nemotron-canary
+      targets:
+        - modelRewrite: nemotron
+          weight: 100
+---
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: BackendTrafficPolicy
+metadata:
+  name: nemotron-overload
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: nemotron-kserve-route
+  circuitBreaker:
+    maxConnections: 128
+    maxPendingRequests: 64
+    maxParallelRequests: 64

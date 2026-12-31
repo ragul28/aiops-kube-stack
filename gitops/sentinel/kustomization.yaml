@@ -4,4 +4,5 @@ resources:
   - api.yaml
   - broker.yaml
   - model.yaml
+  - governance.yaml
   - hpa.yaml

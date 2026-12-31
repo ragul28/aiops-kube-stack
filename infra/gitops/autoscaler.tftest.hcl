@@ -9,6 +9,7 @@ variables {
     vector_bucket = "demo-vectors"
     vector_index  = "runbooks"
     report_bucket = "demo-reports"
+    model_bucket  = "demo-models"
     table         = "investigations"
   }
 }

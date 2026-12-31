@@ -64,7 +64,8 @@ spec:
             - {name: REPORT_BUCKET, value: "${report_bucket}"}
             - {name: TABLE, value: "${table}"}
             - {name: MODEL_NAME, value: nemotron}
-            - {name: MODEL_URL, value: "http://nemotron:8000/v1"}
+            - {name: MODEL_URL, value: "http://sentinel-inference-gateway.envoy-gateway-system.svc.cluster.local/sentinel/nemotron/v1"}
+            - {name: SENTINEL_MAX_JOBS, value: "4"}
             - {name: DIAGNOSTIC_SANDBOX_ENABLED, value: "true"}
             - {name: BROKER_URL, value: "http://sentinel-broker:8090"}
             - name: BROKER_TOKEN

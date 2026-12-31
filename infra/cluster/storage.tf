@@ -41,6 +41,33 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "reports" {
   }
 }
 
+resource "aws_s3_bucket" "models" {
+  count         = var.sentinel ? 1 : 0
+  region        = var.region
+  bucket        = "${var.name}-${var.account}-models"
+  force_destroy = true
+}
+
+resource "aws_s3_bucket_public_access_block" "models" {
+  count                   = var.sentinel ? 1 : 0
+  bucket                  = aws_s3_bucket.models[count.index].id
+  block_public_acls       = true
+  block_public_policy     = true
+  ignore_public_acls      = true
+  restrict_public_buckets = true
+}
+
+resource "aws_s3_bucket_server_side_encryption_configuration" "models" {
+  count  = var.sentinel ? 1 : 0
+  bucket = aws_s3_bucket.models[count.index].id
+
+  rule {
+    apply_server_side_encryption_by_default {
+      sse_algorithm = "AES256"
+    }
+  }
+}
+
 resource "aws_dynamodb_table" "investigations" {
   count        = var.sentinel ? 1 : 0
   name         = "${var.name}-investigations"
@@ -190,7 +217,59 @@ resource "aws_eks_pod_identity_association" "sentinel" {
   depends_on           = [aws_eks_addon.pod_identity, aws_iam_role_policy.sentinel, aws_iam_role_policy.telemetry]
 }
 
+resource "aws_iam_role" "nemotron" {
+  count       = var.sentinel ? 1 : 0
+  name_prefix = "${substr(var.name, 0, 28)}-nemotron-"
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect    = "Allow"
+      Principal = { Service = "pods.eks.amazonaws.com" }
+      Action    = ["sts:AssumeRole", "sts:TagSession"]
+      Condition = {
+        StringEquals = {
+          "aws:RequestTag/eks-cluster-arn"            = aws_eks_cluster.main.arn
+          "aws:RequestTag/kubernetes-namespace"       = "sentinel"
+          "aws:RequestTag/kubernetes-service-account" = "nemotron"
+        }
+      }
+    }]
+  })
+}
+
+resource "aws_iam_role_policy" "nemotron" {
+  count = var.sentinel ? 1 : 0
+  name  = "nemotron-models-readonly"
+  role  = aws_iam_role.nemotron[count.index].name
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect   = "Allow"
+        Action   = "s3:ListBucket"
+        Resource = aws_s3_bucket.models[count.index].arn
+      },
+      {
+        Effect   = "Allow"
+        Action   = "s3:GetObject"
+        Resource = "${aws_s3_bucket.models[count.index].arn}/*"
+      }
+    ]
+  })
+}
+
+resource "aws_eks_pod_identity_association" "nemotron" {
+  count                = var.sentinel ? 1 : 0
+  cluster_name         = aws_eks_cluster.main.name
+  namespace            = "sentinel"
+  service_account      = "nemotron"
+  role_arn             = aws_iam_role.nemotron[count.index].arn
+  disable_session_tags = false
+  depends_on           = [aws_eks_addon.pod_identity, aws_iam_role_policy.nemotron]
+}
+
 output "vector_bucket" { value = one(aws_s3vectors_vector_bucket.sentinel[*].vector_bucket_name) }
 output "vector_index" { value = one(aws_s3vectors_index.runbooks[*].index_name) }
 output "report_bucket" { value = one(aws_s3_bucket.reports[*].bucket) }
+output "model_bucket" { value = one(aws_s3_bucket.models[*].bucket) }
 output "table" { value = one(aws_dynamodb_table.investigations[*].name) }

@@ -1,0 +1,5 @@
+gatewayNamespace: kserve
+gatewayName: kserve-ingress-gateway
+gatewayClassName: envoy
+envoyServiceName: sentinel-inference-gateway
+revision: ""

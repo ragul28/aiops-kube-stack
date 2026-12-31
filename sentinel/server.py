@@ -54,12 +54,29 @@ STATIC = Path(os.getenv("CONSOLE_PATH", Path(__file__).with_name("static")))
 SCENARIOS_BY_ID = {scenario["id"]: scenario for scenario in SCENARIOS}
 EMBEDDING_MODEL = "BAAI/bge-small-en-v1.5"
 DIMENSIONS = 384
-MAX_JOBS = 2
+MAX_JOBS = 4
+MIN_MAX_JOBS = 1
+MAX_MAX_JOBS = 32
 ANALYSIS_TOOL = "analyze_series"
+OBJECTIVE_HEADER = "x-gateway-inference-objective"
+OBJECTIVE_CHAT = "sentinel-chat-high"
+OBJECTIVE_INVESTIGATION = "sentinel-investigation-standard"
 
 
 def utc_now():
     return datetime.now(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+
+def parse_max_jobs(raw: str | None = None) -> int:
+    value = raw if raw is not None else os.getenv("SENTINEL_MAX_JOBS")
+    if value is None or not value.strip():
+        return MAX_JOBS
+    try:
+        parsed = int(value.strip())
+    except ValueError:
+        LOGGER.warning("Invalid SENTINEL_MAX_JOBS=%r; falling back to %d.", value, MAX_JOBS)
+        return MAX_JOBS
+    return max(MIN_MAX_JOBS, min(MAX_MAX_JOBS, parsed))
 
 
 @dataclass(frozen=True)
@@ -75,6 +92,7 @@ class Settings:
     diagnostic_enabled: bool = False
     broker_url: str = ""
     broker_token: str = ""
+    max_jobs: int = MAX_JOBS
 
     @classmethod
     def from_env(cls):
@@ -90,6 +108,7 @@ class Settings:
             diagnostic_enabled=os.getenv("DIAGNOSTIC_SANDBOX_ENABLED", "false").strip().lower() == "true",
             broker_url=os.getenv("BROKER_URL", "").strip(),
             broker_token=os.getenv("BROKER_TOKEN", "").strip(),
+            max_jobs=parse_max_jobs(),
         )
 
 
@@ -245,7 +264,7 @@ class Nemotron:
     def close(self):
         self.client.close()
 
-    def complete(self, messages, max_tokens, **options):
+    def complete(self, messages, max_tokens, objective: str | None = None, **options):
         payload = {
             "model": self.name,
             "messages": messages,
@@ -254,9 +273,10 @@ class Nemotron:
             "chat_template_kwargs": {"enable_thinking": False},
             **options,
         }
+        headers = {OBJECTIVE_HEADER: objective} if objective else None
         for attempt in range(2):
             try:
-                response = self.client.post("chat/completions", json=payload)
+                response = self.client.post("chat/completions", json=payload, headers=headers)
                 response.raise_for_status()
                 message = response.json()["choices"][0]["message"]
                 if not isinstance(message, dict):
@@ -272,21 +292,21 @@ class Nemotron:
             except (IndexError, KeyError, TypeError, ValueError) as error:
                 raise ModelError("The inference endpoint returned an invalid completion.") from error
 
-    def structured(self, messages, name, schema, max_tokens, validate):
+    def structured(self, messages, name, schema, max_tokens, validate, objective: str | None = None):
         messages = prompt_with(messages, f"Return a JSON object that matches this schema: {json_text(schema)}")
         for options in (
             {"response_format": {"type": "json_schema", "json_schema": {"name": name, "schema": schema}}},
             {},
         ):
             try:
-                completion = self.complete(messages, max_tokens, **options)
+                completion = self.complete(messages, max_tokens, objective=objective, **options)
                 return validate(read_json_object(completion.get("content")))
             except (httpx.HTTPError, ModelError):
                 if not options:
                     raise
         raise AssertionError("Structured inference must return a value or raise.")
 
-    def choose_analysis(self, messages, scenario_id):
+    def choose_analysis(self, messages, scenario_id, objective: str | None = None):
         parameters = object_schema({"scenario": {"type": "string", "enum": [scenario_id]}})
         messages = prompt_with(
             messages,
@@ -308,7 +328,11 @@ class Nemotron:
 
         try:
             completion = self.complete(
-                messages, 512, tools=[tool], tool_choice={"type": "function", "function": {"name": ANALYSIS_TOOL}}
+                messages,
+                512,
+                objective=objective,
+                tools=[tool],
+                tool_choice={"type": "function", "function": {"name": ANALYSIS_TOOL}},
             )
             calls = completion.get("tool_calls") or []
             if len(calls) != 1 or calls[0]["type"] != "function":
@@ -319,10 +343,10 @@ class Nemotron:
         except (httpx.HTTPError, KeyError, TypeError, ModelError):
             LOGGER.info("Native Nemotron tool calling unavailable, requesting a structured tool decision.")
             decision = object_schema({"name": {"type": "string", "enum": [ANALYSIS_TOOL]}, "arguments": parameters})
-            self.structured(messages, "analysis_tool", decision, 768, validate)
+            self.structured(messages, "analysis_tool", decision, 768, validate, objective=objective)
             return "structured"
 
-    def propose_diagnostic(self, kind, snapshot, question: str = ""):
+    def propose_diagnostic(self, kind, snapshot, question: str = "", objective: str | None = None):
         allowed_ids = [ev["id"] for ev in snapshot["events"]]
         schema = object_schema(
             {
@@ -386,9 +410,19 @@ class Nemotron:
             schema,
             1024,
             lambda prop: validate_proposal(prop, kind, set(allowed_ids)),
+            objective=objective,
         )
 
-    def answer_chat(self, question, scenario, analysis, citations, history, sandbox_run=None):
+    def answer_chat(
+        self,
+        question,
+        scenario,
+        analysis,
+        citations,
+        history,
+        sandbox_run=None,
+        objective: str | None = None,
+    ):
         context = {
             "scenario": {k: scenario[k] for k in ("id", "title", "service", "severity", "summary", "metric", "unit", "threshold") if k in scenario},
             "baseline_analysis": analysis,
@@ -412,13 +446,13 @@ class Nemotron:
             if role in ("user", "assistant") and content:
                 messages.append({"role": role, "content": content[:1200]})
         messages.append({"role": "user", "content": question.strip()[:1200]})
-        completion = self.complete(messages, 900)
+        completion = self.complete(messages, 900, objective=objective)
         reply = (completion.get("content") or "").strip()
         if not reply:
             raise ModelError("The model returned an empty chat reply.")
         return reply
 
-    def summarize(self, messages, evidence, citations, analysis, diagnostic=None):
+    def summarize(self, messages, evidence, citations, analysis, diagnostic=None, objective: str | None = None):
         evidence_ids = {item["id"] for item in evidence}
         citation_ids = {item["id"] for item in citations}
         schema = object_schema(
@@ -460,7 +494,7 @@ class Nemotron:
             "establish a root cause. Give one to five short suggested checks for a human operator. "
             "List at least one supplied evidence ID and at least one supplied runbook ID that support your report.",
         )
-        return self.structured(messages, "investigation_report", schema, 1500, validate)
+        return self.structured(messages, "investigation_report", schema, 1500, validate, objective=objective)
 
 
 def investigation_messages(scenario, evidence, citations):
@@ -538,7 +572,7 @@ def _run_extended_diagnostic(storage, model, job, broker, settings):
         return rec.to_dict(), None
 
     try:
-        proposal = model.propose_diagnostic(kind, snapshot)
+        proposal = model.propose_diagnostic(kind, snapshot, objective=OBJECTIVE_INVESTIGATION)
     except DiagnosticValidationError as exc:
         rec = AuditRecord(
             investigation_id=job.report["id"],
@@ -700,7 +734,7 @@ def investigate(storage, model, job, broker=None, settings=None):
 
         stage = "Nemotron tool decision"
         messages = investigation_messages(scenario, evidence, citations)
-        protocol = model.choose_analysis(messages, scenario["id"])
+        protocol = model.choose_analysis(messages, scenario["id"], objective=OBJECTIVE_INVESTIGATION)
         add_step(report, stage, f"{model.name} requested {ANALYSIS_TOOL} ({protocol} tool call).")
         storage.save(report, job.lease)
 
@@ -734,9 +768,16 @@ def investigate(storage, model, job, broker=None, settings=None):
 
         stage = "Nemotron report"
         summary = (
-            model.summarize(messages, evidence, citations, analysis, diagnostic=verified_diagnostic)
+            model.summarize(
+                messages,
+                evidence,
+                citations,
+                analysis,
+                diagnostic=verified_diagnostic,
+                objective=OBJECTIVE_INVESTIGATION,
+            )
             if verified_diagnostic is not None
-            else model.summarize(messages, evidence, citations, analysis)
+            else model.summarize(messages, evidence, citations, analysis, objective=OBJECTIVE_INVESTIGATION)
         )
         add_step(report, stage, f"{model.name} generated a report grounded in evidence and retrieved runbooks.")
         grounding = {"evidence_ids": summary["evidence_ids"], "citation_ids": summary["citation_ids"]}
@@ -812,7 +853,8 @@ def create_app(settings=None, storage=None, model=None, telemetry=None, broker=N
             )
         )
         state.ready = False
-        workers = ThreadPoolExecutor(max_workers=MAX_JOBS, thread_name_prefix="investigation")
+        max_jobs = max(MIN_MAX_JOBS, min(MAX_MAX_JOBS, settings.max_jobs))
+        workers = ThreadPoolExecutor(max_workers=max_jobs, thread_name_prefix="investigation")
         active = set()
         stopping = asyncio.Event()
 
@@ -862,8 +904,8 @@ def create_app(settings=None, storage=None, model=None, telemetry=None, broker=N
 
         async def poll_queue():
             while not stopping.is_set():
-                capacity = MAX_JOBS - len(active)
-                if state.ready and capacity:
+                capacity = max_jobs - len(active)
+                if state.ready and capacity > 0:
                     try:
                         for report_id in await asyncio.to_thread(state.storage.due, capacity):
                             job = await asyncio.to_thread(state.storage.claim, report_id)
@@ -1123,7 +1165,9 @@ def create_app(settings=None, storage=None, model=None, telemetry=None, broker=N
                 steps.append({"label": "Isolated sandbox", "detail": "Skipped sandbox execution (feature disabled)."})
             else:
                 try:
-                    proposal = app.state.model.propose_diagnostic(intent, snapshot, question=msg)
+                    proposal = app.state.model.propose_diagnostic(
+                        intent, snapshot, question=msg, objective=OBJECTIVE_CHAT
+                    )
                     source_digest = sha256_digest(proposal["source"])
                     outcome = app.state.broker.execute(chat_inv_id, 1, intent, proposal["source"], snapshot)
                     b_status = str(outcome.get("status") or "failed")
@@ -1222,6 +1266,7 @@ def create_app(settings=None, storage=None, model=None, telemetry=None, broker=N
                 citations,
                 [{"role": t.role, "content": t.content} for t in request.history],
                 sandbox_run=sandbox_run if sandbox_run and sandbox_run.get("status") in ("verified", "computed") else None,
+                objective=OBJECTIVE_CHAT,
             )
         except Exception:
             LOGGER.exception("Chat completion failed")

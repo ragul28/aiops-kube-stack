@@ -23,4 +23,5 @@ check-sentinel:
 	python3 -m unittest discover -s sandbox-runner -t sandbox-runner -v
 	helm lint --strict infra/gitops/bootstrap
 	helm lint --strict infra/gitops/karpenter-pools
+	helm lint --strict infra/gitops/serving-gateway
 	kubectl kustomize gitops/sentinel >/dev/null

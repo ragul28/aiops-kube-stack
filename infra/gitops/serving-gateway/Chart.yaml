@@ -1,0 +1,5 @@
+apiVersion: v2
+name: serving-gateway
+description: Internal ClusterIP Envoy Gateway and declarative Prefill/Decode config for SentinelOps KServe LLMInferenceService
+type: application
+version: 0.1.0

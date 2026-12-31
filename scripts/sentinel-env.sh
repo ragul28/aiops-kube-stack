@@ -34,7 +34,8 @@ sentinel_connect() {
   settings=$(jq -ce --arg context "$TF_VAR_context" --arg region "$AWS_REGION" '
     select(.context.value==$context) |
     {registry:.url.value,region:$region,vector_bucket:.vector_bucket.value,
-     vector_index:.vector_index.value,report_bucket:.report_bucket.value,table:.table.value}
+     vector_index:.vector_index.value,report_bucket:.report_bucket.value,
+     model_bucket:.model_bucket.value,table:.table.value}
     | select(all(.[]; type=="string" and length>0))' <<<"$outputs") || return 1
   export TF_VAR_settings="$settings"
   export TF_VAR_karpenter_interruption_queue="$(jq -r '.karpenter_interruption_queue.value // ""' <<<"$outputs")"
