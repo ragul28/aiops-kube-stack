@@ -508,13 +508,20 @@ class InvestigationTests(unittest.TestCase):
         from sentinel.diagnostics import reference_program
 
         # 1. Disabled by default -> records skipped, preserves baseline report
-        client = self.serve()
-        r_skip = client.post("/api/investigations", json={"scenario": "batch", "diagnostic": "sustained_breach"})
-        self.assertEqual(r_skip.status_code, 202)
-        rep_skip = self.finish(client, r_skip.json()["id"])
-        self.assertEqual(rep_skip["status"], "complete")
-        self.assertEqual(rep_skip["diagnostic"]["status"], "skipped")
-        self.assertEqual(rep_skip["diagnostic"]["reason_code"], "feature_disabled")
+        model_disabled = Nemotron(SETTINGS)
+        model_disabled.client.close()
+        model_disabled.client = httpx.Client(
+            base_url=SETTINGS.model_url + "/",
+            transport=httpx.MockTransport(self.inference),
+        )
+        with TestClient(create_app(SETTINGS, self.storage, model_disabled)) as c_disabled:
+            self.until(lambda: c_disabled.get("/health").status_code == 200)
+            r_skip = c_disabled.post("/api/investigations", json={"scenario": "batch", "diagnostic": "sustained_breach"})
+            self.assertEqual(r_skip.status_code, 202)
+            rep_skip = self.finish(c_disabled, r_skip.json()["id"])
+            self.assertEqual(rep_skip["status"], "complete")
+            self.assertEqual(rep_skip["diagnostic"]["status"], "skipped")
+            self.assertEqual(rep_skip["diagnostic"]["reason_code"], "feature_disabled")
 
         # 2. Enabled with real broker -> verifies sustained_breach and grounds summary
         broker_backend = LocalSubprocessBackend(timeout=3)

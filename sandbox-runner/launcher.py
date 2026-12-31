@@ -20,7 +20,7 @@ MAX_SOURCE_BYTES = 8 * 1024
 MAX_SNAPSHOT_BYTES = 64 * 1024
 MAX_RESULT_BYTES = 2 * 1024
 DEFAULT_TIMEOUT_SECONDS = 15
-MEMORY_LIMIT_BYTES = 256 * 1024 * 1024
+MEMORY_LIMIT_BYTES = 512 * 1024 * 1024
 SCRATCH_LIMIT_BYTES = 32 * 1024 * 1024
 MAX_OPEN_FILES = 32
 
@@ -146,9 +146,12 @@ def run_launcher(
 
     elapsed_ms = int((time.monotonic() - started) * 1000)
     if completed.returncode != 0:
-        reason = "execution_timeout" if completed.returncode in (-24, 137, 152) else "execution_error"
+        timed_out = completed.returncode in (-24, 152) or (
+            completed.returncode in (-9, 137) and elapsed_ms >= max(500, (timeout * 1000) - 500)
+        )
+        reason = "execution_timeout" if timed_out else "execution_error"
         _write_termination(term_path, {"ok": False, "reason_code": reason, "duration_ms": elapsed_ms})
-        return 1
+        return 124 if timed_out else 1
 
     raw_stdout = completed.stdout
     if len(raw_stdout) > MAX_RESULT_BYTES:
