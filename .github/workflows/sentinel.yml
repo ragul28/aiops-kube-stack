@@ -96,8 +96,15 @@ jobs:
           set -euo pipefail
           [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
           [[ "$RUNNER_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
-          sed -i -E "s|image: \$\{registry\}@sha256:[0-9a-f]{64}|image: \${registry}@$DIGEST|" gitops/sentinel/api.yaml gitops/sentinel/broker.yaml
-          sed -i -E "s|RUNNER_IMAGE, value: \"\$\{registry\}@sha256:[0-9a-f]{64}\"|RUNNER_IMAGE, value: \"\${registry}@$RUNNER_DIGEST\"|" gitops/sentinel/broker.yaml
+          python3 - <<'PY'
+          import os, pathlib, re
+          digest, runner = os.environ["DIGEST"], os.environ["RUNNER_DIGEST"]
+          for p in (pathlib.Path("gitops/sentinel/api.yaml"), pathlib.Path("gitops/sentinel/broker.yaml")):
+              text = p.read_text()
+              text = re.sub(r'(image:\s*\$\{registry\}@)sha256:[0-9a-f]{64}', rf'\1{digest}', text)
+              text = re.sub(r'(RUNNER_IMAGE,\s*value:\s*"\$\{registry\}@)sha256:[0-9a-f]{64}(")', rf'\1{runner}\2', text)
+              p.write_text(text)
+          PY
           grep -q "@$DIGEST" gitops/sentinel/api.yaml
           grep -q "@$DIGEST" gitops/sentinel/broker.yaml
           grep -q "@$RUNNER_DIGEST" gitops/sentinel/broker.yaml
