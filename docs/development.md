@@ -11,3 +11,5 @@ Read [the constitution](../.specify/memory/constitution.md) and [agent instructi
 The workflow only builds and tests. It has read-only repository access and does not publish images or deploy. Review dependency versions and pin image digests and action revisions before using this for production.
 
 The release tests in make check simulate gh, Git, AWS, Skopeo, Helm and kubectl. Expected rejections include a dirty checkout, failed run, wrong account, wrong context and malformed digest. A failed push must stop deployment. Real Helm lint and template checks run separately. CI uses a temporary kind cluster and exports the tested image only for main pushes and manual main runs. See [sandbox deployment](operations.md#build-in-github-actions-and-deploy-to-sandbox).
+
+CI retries health checks once per second during startup because Docker and port forwarding can reset connections before the service is ready. Prediction checks run once after readiness.
