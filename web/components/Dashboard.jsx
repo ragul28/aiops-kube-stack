@@ -30,7 +30,6 @@ import HistoryView from './HistoryView';
 import RunbooksView from './RunbooksView';
 import TopologyCostView from './TopologyCostView';
 import SecurityAuditView from './SecurityAuditView';
-import ArchitectureView from './ArchitectureView';
 
 function upsertReportNewestFirst(list, incoming) {
   if (!incoming || !incoming.id) return list;
@@ -824,13 +823,6 @@ export default function Dashboard() {
             loading={cloudSecurityLoading}
             error={cloudSecurityError}
             onRefresh={(force) => loadCloudSecurity(undefined, force)}
-          />
-        ) : activeTab === 'architecture' ? (
-          <ArchitectureView
-            status={status}
-            overview={cloudOverview}
-            security={cloudSecurity}
-            onNavigate={(tab) => setActiveTab(tab)}
           />
         ) : activeTab === 'history' ? (
           <HistoryView

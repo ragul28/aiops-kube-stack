@@ -9,7 +9,6 @@ const TABS = [
   { id: 'security', label: 'Security & Audit' },
   { id: 'history', label: 'History' },
   { id: 'runbooks', label: 'Runbooks' },
-  { id: 'architecture', label: 'Architecture' },
 ];
 
 export default function TopChrome({
