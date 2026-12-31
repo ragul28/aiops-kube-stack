@@ -336,7 +336,7 @@ class KubernetesJobBackend:
                                 status, reason_code = "failed", "oom_killed"
                             elif exit_code == 124:
                                 status, reason_code = "timed_out", "execution_timeout"
-                            elif phase == "Succeeded" and exit_code == 0:
+                            elif exit_code == 0:
                                 status, reason_code = "completed", "ok"
                             else:
                                 status, reason_code = "failed", "execution_error"

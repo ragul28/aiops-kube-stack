@@ -350,12 +350,9 @@ class Nemotron:
             task_desc = (
                 "In the JSON field `source`, write complete executable Python 3 code defining `def diagnose(snapshot):`.\n"
                 "Input: `snapshot['events']` (list of `{'id': str, 'code': str}`).\n"
-                "Return a dict with exact keys:\n"
-                "- `kind`: `'event_counts'`\n"
-                "- `total_events`: `len(snapshot['events'])`\n"
-                "- `counts`: dict mapping each event `code` to its integer count\n"
-                "- `evidence_ids`: `[e['id'] for e in snapshot['events']]`\n"
-                "The `source` field MUST start with `def diagnose(snapshot):` (or `from collections import Counter` followed by `def diagnose(snapshot):`)."
+                "The returned dict MUST include ALL FOUR exact keys:\n"
+                "`return {'kind': 'event_counts', 'total_events': len(snapshot['events']), 'counts': dict(counts), 'evidence_ids': [e['id'] for e in snapshot['events']]}`\n"
+                "Never omit `'kind': 'event_counts'`! The `source` field MUST start with `def diagnose(snapshot):` or `from collections import Counter`."
             )
         messages = [
             {
