@@ -1,0 +1,1 @@
+Require authentication, redaction, encrypted workers and image scans. Verify durable jobs, indexed history, scaling, failover, locked remote state, recovery and both live CPU scenarios without cluster replacement.
