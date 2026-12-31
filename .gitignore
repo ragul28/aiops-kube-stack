@@ -5,3 +5,10 @@ model.json
 .aws/
 sandbox-regions.jsonl
 /SESSION.local.md
+
+.terraform/
+*.tfstate*
+*.tfvars
+*.tfvars.json
+*.tfplan
+crash*.log

@@ -37,3 +37,12 @@ jobs:
           path: demand.tar
           retention-days: 3
           if-no-files-found: error
+  terraform:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.14.4
+          terraform_wrapper: false
+      - run: make check-infra

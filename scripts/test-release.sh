@@ -4,6 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
+unset DEPLOY_PROFILE
 export GH_REPO=example/demo RUN_ID=42 EKS_CLUSTER=demo
 export LOG="$tmp/log" AWS_REGION=us-east-1 EXPECTED_ACCOUNT=123456789012 REPOSITORY=demand
 export DIGEST="sha256:$(printf '%064d' 1)"

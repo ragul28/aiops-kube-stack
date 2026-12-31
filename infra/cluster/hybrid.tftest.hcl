@@ -1,0 +1,29 @@
+mock_provider "aws" {
+  mock_data "aws_availability_zones" {
+    defaults = { names = ["us-west-2a", "us-west-2b", "us-west-2c"] }
+  }
+}
+variables {
+  account       = "123456789012"
+  operator_cidr = "192.0.2.1/32"
+}
+run "hybrid" {
+  command = plan
+  assert {
+    condition     = aws_eks_node_group.pool["gpu"].capacity_type == "SPOT" && aws_eks_node_group.pool["gpu"].ami_type == "AL2023_x86_64_NVIDIA" && length(aws_eks_node_group.pool["gpu"].taint) == 1 && aws_eks_node_group.pool["cpu"].capacity_type == "ON_DEMAND"
+    error_message = "Expected isolated NVIDIA Spot and On-Demand CPU pools."
+  }
+}
+run "cpu_only" {
+  command = plan
+  variables { gpu = false }
+  assert {
+    condition     = (length(aws_eks_node_group.pool) == 1 && contains(keys(aws_eks_node_group.pool), "cpu"))
+    error_message = "Disabling Spot must retain the CPU pool."
+  }
+}
+run "reject_open_endpoint" {
+  command = plan
+  variables { operator_cidr = "0.0.0.0/0" }
+  expect_failures = [var.operator_cidr]
+}

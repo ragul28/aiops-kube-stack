@@ -63,3 +63,5 @@ python3 scripts/regions.py --cluster "$EKS_CLUSTER" --repository "$REPOSITORY" >
 ```
 
 Each JSON line covers one region. Exit code 2 means partial results. Check errors before treating a missing resource as absent. Prefer the region containing both intended resources. If multiple match, compare available node CPU and memory, subnet addresses, latency to clients and cost. Check actual usage separately using the reported CloudWatch metric where available or the service console. Applied limits alone cannot establish headroom. Global limits may repeat. Resource-specific limits and quotas outside Service Quotas require separate checks. If no region matches, confirm the infrastructure plan before creating resources.
+
+For a new environment, follow the [Terraform deployment guide](terraform.md). The existing-cluster scripts accept DEPLOY_PROFILE and default to sandbox.

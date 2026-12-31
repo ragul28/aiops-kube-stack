@@ -12,3 +12,12 @@ run:
 
 image:
 	docker build -t localhost/demand:demo .
+
+.PHONY: check-infra
+check-infra:
+	terraform fmt -check -recursive infra
+	@set -e; for root in infra/cluster infra/releases; do \
+		terraform -chdir=$$root init -backend=false -input=false -lockfile=readonly; \
+		terraform -chdir=$$root validate; \
+		terraform -chdir=$$root test; \
+	done
