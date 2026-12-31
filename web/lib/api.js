@@ -149,3 +149,30 @@ export async function fetchCloudLogs(signal, refresh = false) {
   }
   return data;
 }
+
+export async function sendChatMessage({
+  message,
+  scenarioId,
+  mode = 'simulation',
+  history = [],
+  allowSandbox = true,
+  forceSandbox = false,
+  signal,
+}) {
+  const data = await requestJson('/api/chat', {
+    method: 'POST',
+    body: {
+      message,
+      scenario_id: scenarioId || null,
+      mode,
+      history,
+      allow_sandbox: allowSandbox,
+      force_sandbox: forceSandbox,
+    },
+    signal,
+  });
+  if (!data || typeof data.reply !== 'string') {
+    throw new ApiError('Received malformed chat response.');
+  }
+  return data;
+}

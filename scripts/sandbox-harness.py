@@ -429,10 +429,33 @@ def run_cluster_suites(h: Harness, api_url: str, run_live_scenarios: bool) -> No
         assert len(jobs) == 0 and len(secs) == 0, f"Residual sandbox resources: jobs={len(jobs)} secrets={len(secs)}"
         return "; ".join(timings)
 
+    def check_live_chat_sandbox() -> str:
+        pw = pathlib.Path.home().joinpath(".local/state/sentinelops/reviewer-password").read_text().strip()
+        auth = ("reviewer", pw)
+        with httpx.Client(base_url=api_url.rstrip("/"), auth=auth, timeout=180.0) as client:
+            r = client.post(
+                "/api/chat",
+                json={
+                    "message": "Compute p50, p95, and threshold sensitivity at 90% of threshold using the gVisor sandbox.",
+                    "scenario_id": "batch",
+                    "mode": "simulation",
+                    "allow_sandbox": True,
+                    "force_sandbox": True,
+                },
+            )
+            assert r.status_code == 200, f"/api/chat failed: {r.status_code} {r.text}"
+            body = r.json()
+            srun = body.get("sandbox_run") or {}
+            assert srun.get("status") in ("verified", "computed"), f"Chat sandbox did not succeed: {srun}"
+            assert srun.get("cleanup_status") == "deleted", f"Chat sandbox cleanup failed: {srun}"
+            assert body.get("reply"), "Empty chat reply"
+            return f"chat/explore_metrics status={srun['status']} exec={srun['duration_ms']}ms oh={srun['overhead_ms']}ms keys={list((srun.get('verified_result') or {}).get('metrics', {}).keys())}"
+
     h.run_check("cluster", "runtimeclass_networkpolicy_quota_admission", check_cluster_prereqs)
     h.run_check("cluster", "admission_rejects_unisolated_pod", check_admission_rejects_non_gvisor)
     h.run_check("cluster", "gvisor_kernel_network_cred_fs_canary", check_live_gvisor_isolation_canary)
     h.run_check("cluster", "live_e2e_nemotron_gvisor_diagnostics", check_live_e2e_diagnostics)
+    h.run_check("cluster", "live_agentic_chat_gvisor_exploration", check_live_chat_sandbox)
 
 
 def main() -> int:

@@ -13,7 +13,7 @@ from typing import Any
 
 from sentinel.tools import MAX_SERIES_LENGTH
 
-SUPPORTED_KINDS = ("sustained_breach", "event_counts")
+SUPPORTED_KINDS = ("sustained_breach", "event_counts", "explore_metrics")
 POLICY_VERSION = "009-gvisor-v1"
 
 MAX_SOURCE_BYTES = 8 * 1024
@@ -324,6 +324,9 @@ def compute_reference(kind: str, snapshot: dict[str, Any]) -> dict[str, Any]:
             "sample_count": len(samples),
         }
 
+    if kind == "explore_metrics":
+        return {"kind": "explore_metrics", "sample_count": len(samples), "total_events": len(events)}
+
     counts: dict[str, int] = {}
     for ev in events:
         code = ev["code"]
@@ -405,6 +408,40 @@ def verify_result(kind: str, snapshot: dict[str, Any], raw_output: Any) -> dict[
                 "verification_mismatch",
                 "Sandbox sustained_breach output did not match independent trusted recomputation.",
             )
+    elif kind == "explore_metrics":
+        allowed_keys = {"kind", "metrics", "summary", "evidence_ids"}
+        extra = set(raw_output.keys()) - allowed_keys
+        if extra:
+            raise DiagnosticValidationError("extra_fields", f"Unexpected output fields: {sorted(extra)}.")
+        if raw_output.get("kind") != "explore_metrics":
+            raise DiagnosticValidationError("kind_mismatch", "Output kind must be explore_metrics.")
+        metrics = raw_output.get("metrics")
+        if not isinstance(metrics, dict) or not metrics or len(metrics) > 20:
+            raise DiagnosticValidationError("invalid_result_schema", "explore_metrics requires a non-empty metrics dict (<= 20 keys).")
+        cleaned_metrics: dict[str, Any] = {}
+        for k, v in metrics.items():
+            if not isinstance(k, str) or not 1 <= len(k) <= 64:
+                raise DiagnosticValidationError("invalid_result_schema", "Invalid metric key.")
+            if isinstance(v, bool) or v is None or isinstance(v, int):
+                cleaned_metrics[k] = v
+            elif isinstance(v, float):
+                if not math.isfinite(v):
+                    raise DiagnosticValidationError("non_finite_value", f"Non-finite metric value for {k}.")
+                cleaned_metrics[k] = round(v, 6)
+            elif isinstance(v, str) and len(v) <= 120:
+                cleaned_metrics[k] = v
+            elif isinstance(v, list) and len(v) <= 16 and all(isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(float(x)) for x in v):
+                cleaned_metrics[k] = [round(float(x), 6) if isinstance(x, float) else x for x in v]
+            else:
+                raise DiagnosticValidationError("invalid_result_schema", f"Unsupported metric value type for {k}.")
+        summary_text = raw_output.get("summary")
+        if summary_text is not None and (not isinstance(summary_text, str) or len(summary_text) > 280):
+            raise DiagnosticValidationError("invalid_result_schema", "Invalid explore_metrics summary.")
+        expected = {
+            "kind": "explore_metrics",
+            "metrics": cleaned_metrics,
+            **({"summary": summary_text.strip()} if summary_text else {}),
+        }
     else:
         allowed_keys = {"kind", "total_events", "counts", "evidence_ids"}
         extra = set(raw_output.keys()) - allowed_keys
@@ -537,6 +574,48 @@ class AuditRecord:
         if self.verified_result is not None:
             payload["verified_result"] = self.verified_result
         return payload
+
+
+def classify_chat_sandbox_intent(message: str) -> str | None:
+    """Decide whether a user's chat question calls for gVisor sandbox execution."""
+    text = (message or "").lower()
+    if any(k in text for k in ("sustained", "consecutive", "longest run", "longest breach", "how long", "breach window", "streak")):
+        return "sustained_breach"
+    if any(k in text for k in ("event count", "category count", "categories", "breakdown", "count by", "how many timeout", "how many retry")):
+        return "event_counts"
+    if any(
+        k in text
+        for k in (
+            "sandbox",
+            "gvisor",
+            "harness",
+            "percentile",
+            "p50",
+            "p90",
+            "p95",
+            "p99",
+            "median",
+            "std",
+            "stddev",
+            "variance",
+            "moving average",
+            "rolling",
+            "slope",
+            "rate of change",
+            "what if",
+            "what-if",
+            "sensitivity",
+            "simulate threshold",
+            "calculate",
+            "compute",
+            "distribution",
+            "histogram",
+            "z-score",
+            "outlier",
+        )
+    ):
+        return "explore_metrics"
+    return None
 
 
 def deterministic_attempt_id(investigation_id: str, attempt: int, input_digest: str) -> str:

@@ -41,6 +41,7 @@ from sentinel.diagnostics import (
     DiagnosticValidationError,
     build_snapshot,
     canonical_json,
+    classify_chat_sandbox_intent,
     deterministic_attempt_id,
     sha256_digest,
     validate_proposal,
@@ -321,7 +322,7 @@ class Nemotron:
             self.structured(messages, "analysis_tool", decision, 768, validate)
             return "structured"
 
-    def propose_diagnostic(self, kind, snapshot):
+    def propose_diagnostic(self, kind, snapshot, question: str = ""):
         allowed_ids = [ev["id"] for ev in snapshot["events"]]
         schema = object_schema(
             {
@@ -346,13 +347,23 @@ class Nemotron:
                 "- `evidence_ids`: `[e['id'] for e in snapshot['events']]`\n"
                 "The `source` field MUST start with `def diagnose(snapshot):` (or an allowed import followed by `def diagnose(snapshot):`)."
             )
-        else:
+        elif kind == "event_counts":
             task_desc = (
                 "In the JSON field `source`, write complete executable Python 3 code defining `def diagnose(snapshot):`.\n"
                 "Input: `snapshot['events']` (list of `{'id': str, 'code': str}`).\n"
                 "The returned dict MUST include ALL FOUR exact keys:\n"
                 "`return {'kind': 'event_counts', 'total_events': len(snapshot['events']), 'counts': dict(counts), 'evidence_ids': [e['id'] for e in snapshot['events']]}`\n"
                 "Never omit `'kind': 'event_counts'`! The `source` field MUST start with `def diagnose(snapshot):` or `from collections import Counter`."
+            )
+        else:
+            task_desc = (
+                f"Operator exploration question: {question[:240]}\n"
+                "In the JSON field `source`, write complete executable Python 3 code defining `def diagnose(snapshot):`.\n"
+                "Inputs: `snapshot['samples']` (list of floats), `snapshot['threshold']` (float), `snapshot['events']` (list of `{'id': str, 'code': str}`).\n"
+                "Compute concise quantitative metrics answering the question (e.g. percentiles p50/p95/p99, stddev, delta, rolling window, or threshold what-if counts).\n"
+                "Return a dict with exact keys:\n"
+                "`return {'kind': 'explore_metrics', 'metrics': {name: number_or_short_str, ...}, 'summary': '1-sentence finding', 'evidence_ids': [e['id'] for e in snapshot['events']]}`\n"
+                "Keep `metrics` <= 12 scalar keys and all numbers finite. The `source` field MUST define `def diagnose(snapshot):`."
             )
         messages = [
             {
@@ -376,6 +387,36 @@ class Nemotron:
             1024,
             lambda prop: validate_proposal(prop, kind, set(allowed_ids)),
         )
+
+    def answer_chat(self, question, scenario, analysis, citations, history, sandbox_run=None):
+        context = {
+            "scenario": {k: scenario[k] for k in ("id", "title", "service", "severity", "summary", "metric", "unit", "threshold") if k in scenario},
+            "baseline_analysis": analysis,
+            "runbooks": [{"id": c["id"], "title": c["title"], "score": c["score"], "text": c["text"]} for c in citations],
+            "sandbox_run": sandbox_run,
+        }
+        messages = [
+            {
+                "role": "system",
+                "content": (
+                    "You are SentinelOps AI Assistant, helping an authenticated SRE/operator explore telemetry, runbooks, "
+                    "and isolated gVisor sandbox computations. Ground every claim strictly in the supplied telemetry, runbooks, "
+                    "and verified/computed sandbox metrics. Distinguish verified measurements from hypotheses. Never claim automated mutations."
+                ),
+            },
+            {"role": "user", "content": f"Operational context: {json_text(context)}"},
+        ]
+        for turn in (history or [])[-6:]:
+            role = turn.get("role")
+            content = str(turn.get("content") or "").strip()
+            if role in ("user", "assistant") and content:
+                messages.append({"role": role, "content": content[:1200]})
+        messages.append({"role": "user", "content": question.strip()[:1200]})
+        completion = self.complete(messages, 900)
+        reply = (completion.get("content") or "").strip()
+        if not reply:
+            raise ModelError("The model returned an empty chat reply.")
+        return reply
 
     def summarize(self, messages, evidence, citations, analysis, diagnostic=None):
         evidence_ids = {item["id"] for item in evidence}
@@ -736,6 +777,22 @@ class InvestigationRequest(BaseModel):
     diagnostic: Literal["sustained_breach", "event_counts"] | None = None
 
 
+class ChatTurn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    role: Literal["user", "assistant"]
+    content: str
+
+
+class ChatRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    message: str
+    scenario_id: str | None = None
+    mode: Literal["simulation", "live"] = "simulation"
+    history: list[ChatTurn] = []
+    allow_sandbox: bool = True
+    force_sandbox: bool = False
+
+
 def create_app(settings=None, storage=None, model=None, telemetry=None, broker=None):
     settings = settings or Settings.from_env()
 
@@ -998,6 +1055,188 @@ def create_app(settings=None, storage=None, model=None, telemetry=None, broker=N
         if report is None:
             raise HTTPException(404, "Investigation not found.")
         return report
+
+    @app.post("/api/chat")
+    def chat(request: ChatRequest):
+        msg = request.message.strip()
+        if not msg or len(msg) > 2000:
+            raise HTTPException(400, "Message must be between 1 and 2000 characters.")
+        if not app.state.ready:
+            raise HTTPException(503, "SentinelOps is waiting for its dependencies.")
+
+        scenario = None
+        evidence = None
+        chosen_id = request.scenario_id or ("live-cpu-node" if request.mode == "live" else SCENARIOS[0]["id"])
+        if chosen_id in SCENARIOS_BY_ID:
+            scenario = SCENARIOS_BY_ID[chosen_id]
+            evidence = EVIDENCE[chosen_id]
+        elif chosen_id.startswith("live-"):
+            try:
+                snap_pair = get_telemetry().snapshot(chosen_id)
+            except HTTPException:
+                raise
+            except Exception:
+                LOGGER.exception("Could not snapshot live scenario %s for chat", chosen_id)
+                raise HTTPException(503, "Live AWS telemetry is unavailable.") from None
+            if snap_pair is not None:
+                scenario, evidence = snap_pair
+        if scenario is None or evidence is None:
+            raise HTTPException(404, "Unknown scenario.")
+
+        steps: list[dict[str, str]] = []
+        analysis = analyze(scenario["series"], scenario["threshold"])
+        steps.append({"label": "Baseline telemetry", "detail": f"Analyzed {len(scenario['series'])} samples for {scenario['id']} (peak={analysis['peak']}, breaches={analysis['breaches']})."})
+
+        citations = get_storage().search(
+            {**scenario, "summary": f"{scenario.get('summary', '')} {msg}"},
+            evidence,
+        )
+        steps.append({"label": "S3 Vectors RAG", "detail": f"Retrieved {len(citations)} runbooks for exploration context."})
+
+        intent = classify_chat_sandbox_intent(msg)
+        if request.force_sandbox and intent is None:
+            intent = "explore_metrics"
+
+        sandbox_run: dict | None = None
+        if intent and request.allow_sandbox:
+            chat_inv_id = f"chat-{uuid4().hex[:12]}"
+            snapshot = build_snapshot(scenario, evidence)
+            input_digest = sha256_digest(canonical_json(snapshot))
+            attempt_id = deterministic_attempt_id(chat_inv_id, 1, input_digest)
+            if not settings.diagnostic_enabled or app.state.broker is None:
+                sandbox_run = AuditRecord(
+                    investigation_id=chat_inv_id,
+                    attempt=1,
+                    attempt_id=attempt_id,
+                    kind=intent,
+                    actor="reviewer",
+                    status="skipped",
+                    reason_code="feature_disabled",
+                    input_digest=input_digest,
+                    source_digest="none",
+                    runner_digest="none",
+                    policy_version=POLICY_VERSION,
+                    duration_ms=0,
+                    overhead_ms=0,
+                    cleanup_status="none",
+                ).to_dict()
+                steps.append({"label": "gVisor sandbox", "detail": "Skipped sandbox execution (feature disabled)."})
+            else:
+                try:
+                    proposal = app.state.model.propose_diagnostic(intent, snapshot, question=msg)
+                    source_digest = sha256_digest(proposal["source"])
+                    outcome = app.state.broker.execute(chat_inv_id, 1, intent, proposal["source"], snapshot)
+                    b_status = str(outcome.get("status") or "failed")
+                    reason_code = str(outcome.get("reason_code") or "execution_error")
+                    duration_ms = int(outcome.get("duration_ms") or 0)
+                    overhead_ms = int(outcome.get("overhead_ms") or 0)
+                    runner_digest = str(outcome.get("runner_digest") or "none")
+                    cleanup_status = str(outcome.get("cleanup_status") or "unknown")
+                    if b_status == "completed" and outcome.get("result") is not None:
+                        verified = verify_result(intent, snapshot, outcome["result"])
+                        final_status = "verified" if intent in ("sustained_breach", "event_counts") else "computed"
+                        sandbox_run = AuditRecord(
+                            investigation_id=chat_inv_id,
+                            attempt=1,
+                            attempt_id=attempt_id,
+                            kind=intent,
+                            actor="reviewer",
+                            status=final_status,
+                            reason_code="ok",
+                            input_digest=input_digest,
+                            source_digest=source_digest,
+                            runner_digest=runner_digest,
+                            policy_version=POLICY_VERSION,
+                            duration_ms=duration_ms,
+                            overhead_ms=overhead_ms,
+                            cleanup_status=cleanup_status,
+                            verified_result=verified,
+                            evidence_ids=tuple(verified.get("evidence_ids") or ()),
+                        ).to_dict()
+                        steps.append({
+                            "label": "gVisor sandbox",
+                            "detail": f"Executed {intent} in gVisor ({final_status}, {duration_ms}ms exec, {overhead_ms}ms overhead, cleanup={cleanup_status}).",
+                        })
+                    else:
+                        mapped = b_status if b_status in ("rejected", "timed_out", "failed", "skipped") else "failed"
+                        sandbox_run = AuditRecord(
+                            investigation_id=chat_inv_id,
+                            attempt=1,
+                            attempt_id=attempt_id,
+                            kind=intent,
+                            actor="reviewer",
+                            status=mapped,
+                            reason_code=reason_code,
+                            input_digest=input_digest,
+                            source_digest=source_digest,
+                            runner_digest=runner_digest,
+                            policy_version=POLICY_VERSION,
+                            duration_ms=duration_ms,
+                            overhead_ms=overhead_ms,
+                            cleanup_status=cleanup_status,
+                        ).to_dict()
+                        steps.append({"label": "gVisor sandbox", "detail": f"Sandbox {intent} ended with {mapped} ({reason_code})."})
+                except DiagnosticValidationError as exc:
+                    sandbox_run = AuditRecord(
+                        investigation_id=chat_inv_id,
+                        attempt=1,
+                        attempt_id=attempt_id,
+                        kind=intent,
+                        actor="reviewer",
+                        status="rejected",
+                        reason_code=exc.reason_code,
+                        input_digest=input_digest,
+                        source_digest="none",
+                        runner_digest="none",
+                        policy_version=POLICY_VERSION,
+                        duration_ms=0,
+                        overhead_ms=0,
+                        cleanup_status="none",
+                    ).to_dict()
+                    steps.append({"label": "gVisor sandbox", "detail": f"Rejected sandbox proposal ({exc.reason_code})."})
+                except Exception:
+                    LOGGER.warning("Chat sandbox execution failed for %s", attempt_id)
+                    sandbox_run = AuditRecord(
+                        investigation_id=chat_inv_id,
+                        attempt=1,
+                        attempt_id=attempt_id,
+                        kind=intent,
+                        actor="reviewer",
+                        status="failed",
+                        reason_code="sandbox_error",
+                        input_digest=input_digest,
+                        source_digest="none",
+                        runner_digest="none",
+                        policy_version=POLICY_VERSION,
+                        duration_ms=0,
+                        overhead_ms=0,
+                        cleanup_status="unknown",
+                    ).to_dict()
+                    steps.append({"label": "gVisor sandbox", "detail": "Sandbox execution failed; continuing with baseline context."})
+
+        try:
+            reply = app.state.model.answer_chat(
+                msg,
+                scenario,
+                analysis,
+                citations,
+                [{"role": t.role, "content": t.content} for t in request.history],
+                sandbox_run=sandbox_run if sandbox_run and sandbox_run.get("status") in ("verified", "computed") else None,
+            )
+        except Exception:
+            LOGGER.exception("Chat completion failed")
+            raise HTTPException(503, "Nemotron chat inference is temporarily unavailable.") from None
+
+        steps.append({"label": "Nemotron synthesis", "detail": f"Answered using {len(citations)} RAG runbooks" + (" and gVisor sandbox output." if sandbox_run and sandbox_run.get("status") in ("verified", "computed") else ".")})
+        return {
+            "reply": reply,
+            "scenario_id": scenario["id"],
+            "mode": "live" if scenario["id"].startswith("live-") else "simulation",
+            "analysis": analysis,
+            "citations": citations,
+            "sandbox_run": sandbox_run,
+            "steps": steps,
+        }
 
     return app
 

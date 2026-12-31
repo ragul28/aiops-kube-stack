@@ -30,6 +30,7 @@ import HistoryView from './HistoryView';
 import RunbooksView from './RunbooksView';
 import TopologyCostView from './TopologyCostView';
 import SecurityAuditView from './SecurityAuditView';
+import ChatView from './ChatView';
 
 function upsertReportNewestFirst(list, incoming) {
   if (!incoming || !incoming.id) return list;
@@ -825,6 +826,13 @@ export default function Dashboard() {
               </section>
             ) : null}
           </div>
+        ) : activeTab === 'chat' ? (
+          <ChatView
+            scenarios={scenarios}
+            sourceMode={sourceMode}
+            selectedScenarioId={selectedScenarioId || ''}
+            status={status}
+          />
         ) : activeTab === 'topology' ? (
           <TopologyCostView
             overview={cloudOverview}

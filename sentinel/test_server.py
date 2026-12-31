@@ -606,6 +606,56 @@ class InvestigationTests(unittest.TestCase):
                 self.assertNotIn("verified_result", rep2["diagnostic"])
                 self.assertIn("analysis", rep2)
 
+                # 4. Agentic Chat Space (/api/chat) triggers gVisor sandbox on quantitative prompt
+                forged["flag"] = False
+
+                def chat_inference(request):
+                    if request.url.path == "/v1/chat/completions":
+                        body = json.loads(request.content)
+                        rf = (body.get("response_format") or {}).get("json_schema") or {}
+                        if rf.get("name") == "diagnostic_proposal":
+                            return httpx.Response(
+                                200,
+                                json={
+                                    "choices": [{
+                                        "message": {
+                                            "content": json.dumps({
+                                                "kind": "explore_metrics",
+                                                "source": (
+                                                    "def diagnose(s):\n"
+                                                    "    vals = sorted(s['samples'])\n"
+                                                    "    return {'kind': 'explore_metrics', 'metrics': {'p50': vals[len(vals)//2], 'max': vals[-1]}, 'summary': 'Computed median and max', 'evidence_ids': [e['id'] for e in s['events']]}\n"
+                                                ),
+                                                "evidence_ids": [e["id"] for e in EVIDENCE["batch"]],
+                                            })
+                                        }
+                                    }]
+                                },
+                            )
+                        return httpx.Response(
+                            200,
+                            json={"choices": [{"message": {"content": "Median and peak were computed in the gVisor sandbox."}}]},
+                        )
+                    return self.inference(request)
+
+                model.client = httpx.Client(base_url="http://nemotron.test/v1/", transport=httpx.MockTransport(chat_inference))
+                chat_resp = c2.post(
+                    "/api/chat",
+                    json={
+                        "message": "Compute p50 percentile and max using the gVisor sandbox",
+                        "scenario_id": "batch",
+                        "mode": "simulation",
+                        "allow_sandbox": True,
+                    },
+                )
+                self.assertEqual(chat_resp.status_code, 200, chat_resp.text)
+                chat_body = chat_resp.json()
+                self.assertIn("gVisor sandbox", chat_body["reply"])
+                self.assertEqual(chat_body["sandbox_run"]["status"], "computed")
+                self.assertEqual(chat_body["sandbox_run"]["kind"], "explore_metrics")
+                self.assertEqual(chat_body["sandbox_run"]["cleanup_status"], "deleted")
+                self.assertIn("p50", chat_body["sandbox_run"]["verified_result"]["metrics"])
+
 
 if __name__ == "__main__":
     unittest.main()

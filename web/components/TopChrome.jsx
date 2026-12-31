@@ -5,6 +5,7 @@ import BrandMark from './BrandMark';
 
 const TABS = [
   { id: 'investigations', label: 'Investigations' },
+  { id: 'chat', label: 'Assistant' },
   { id: 'topology', label: 'Topology & Cost' },
   { id: 'security', label: 'Security & Audit' },
   { id: 'history', label: 'History' },
