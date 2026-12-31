@@ -113,6 +113,11 @@ spec:
   path: ./gitops/sentinel
   prune: true
   wait: true
+  healthCheckExprs:
+    - apiVersion: serving.kserve.io/v1alpha2
+      kind: LLMInferenceService
+      inProgress: "status.conditions.filter(e, e.type == 'MainWorkloadReady').all(e, e.status != 'True')"
+      current: "status.conditions.exists(e, e.type == 'MainWorkloadReady' && e.status == 'True') && status.conditions.exists(e, e.type == 'GatewaysReady' && e.status == 'True') && status.conditions.exists(e, e.type == 'HTTPRoutesReady' && e.status == 'True') && status.conditions.exists(e, e.type == 'SchedulerWorkloadReady' && e.status == 'True') && status.conditions.exists(e, e.type == 'ScalingReady' && e.status == 'True')"
   serviceAccountName: reconcile-sentinel
   targetNamespace: sentinel
   sourceRef:

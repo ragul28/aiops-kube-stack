@@ -29,12 +29,20 @@ flowchart TB
                 end
 
                 subgraph CPUNode["On-Demand cpu-secure (t3.large) + Karpenter cpu-workloads (Spot/OD)"]
-                    API["sentinel Deployment (2–6 HPA · 0-CVE Wolfi FastAPI + Next.js)\nReviewer Basic Auth · Agentic Chat Space · Trusted Python Baseline"]
+                    API["sentinel Deployment (2–6 HPA · SENTINEL_MAX_JOBS=4 · 0-CVE Wolfi FastAPI + Next.js)\nReviewer Basic Auth · Agentic Chat Space · Priority Headers · Trusted Python Baseline"]
                     Broker["sentinel-broker Deployment (Scoped RBAC -> sentinel-sandbox)\nOne-shot Job dispatcher · Concurrency cap (2) · Orphan sweeper"]
                     Karp["Karpenter v1.16 Controller\nSQS + EventBridge Spot Interruption Handler"]
                     BGE["FastEmbed BAAI/bge-small-en-v1.5\n(Offline 384-dim embeddings)"]
                     API --> BGE
                     API -->|Bearer auth :8090| Broker
+                end
+
+                subgraph ServingPlane["Serving & Autoscaling Control Plane (workload=cpu)"]
+                    GW["Private ClusterIP Envoy Gateway (1.8.1) + AI Gateway (v1.1.0)\nsentinel-inference-gateway (0 public LBs) · BackendTrafficPolicy"]
+                    EPP["llm-d Endpoint Picker (v0.10.0)\nPrefix-Cache + Queue/KV Routing · Flow Control (p=100 vs p=0)"]
+                    KServe["KServe v0.21.0 + LWS (1.1.0) + cert-manager (v1.17.0)"]
+                    KEDA["Prometheus (83.4.0) + KEDA (2.20.2)\nScaledObject (waiting>=4, kv_cache>=0.75, cooldown=600s)"]
+                    GW <-->|ext_proc| EPP
                 end
 
                 subgraph SandboxNode["Karpenter sandbox-gvisor (min=0, $0/hr idle) · AL2023 + runsc"]
@@ -45,24 +53,32 @@ flowchart TB
 
                 subgraph GPUNode["Karpenter gpu-spot (w=100) + gpu-ondemand (w=10) · 1–2 × L40S 48 GB"]
                     DevicePlugin["NVIDIA Device Plugin (workload=gpu)"]
-                    VLLM["nemotron Deployment (1–2 HPA · vLLM v0.27.1)\nNemotron-3.5-Lightning-30B-A3B-NVFP4\nCUDA Graphs + max-seqs=32 + async (805–1,920 tok/s)"]
+                    VLLM["LLMInferenceService/nemotron (1–2 KEDA · vLLM v0.27.1)\nNemotron-3.5-Lightning-30B-A3B-NVFP4 · runai_streamer from S3\nCUDA Graphs + max-seqs=32 + async (805–1,920 tok/s)"]
                 end
 
-                API <-->|Private ClusterIP\nhttp://nemotron:8000/v1| VLLM
+                API <-->|Private ClusterIP + x-gateway-inference-objective\nhttp://sentinel-inference-gateway.../v1| GW
+                GW <-->|L7 KV/Queue-Aware Route| VLLM
+                KEDA -.->|Scrape /metrics & Scale 1–2| VLLM
                 Flux -->|Reconcile manifests| API
-                Flux -->|Reconcile manifests| VLLM
+                Flux -->|Reconcile LLMInferenceService + Governance| VLLM
             end
+
+            VPCE["S3 & DynamoDB VPC Gateway Endpoints ($0/mo)\nPrivate AWS Backbone · Zero NAT Egress"]
         end
 
+        S3Models["Amazon S3 Models Bucket\nsentinelops-*-models (59 NVFP4 files, 21.58 GB, AES256, private)"]
         S3Vec["Amazon S3 Vectors\nsentinelops-*-vectors / runbooks\n(384-dim cosine index)"]
         S3Rep["Amazon S3 Bucket\nsentinelops-*-reports\n(reports/{id}.json, AES256, private)"]
         DDB["Amazon DynamoDB\nsentinelops-investigations\n(PAY_PER_REQUEST, PITR, History+Queue GSIs, 60s leases)"]
         SQS["Amazon SQS + EventBridge\nsentinelops-karpenter-interruption\n(Encrypted Spot interruption queue)"]
         CW["AWS CloudWatch + EC2 + EKS + DynamoDB + CloudTrail\n(Read-only live sandbox telemetry)"]
 
+        VLLM -->|runai_streamer GetObject via VPC Endpoint| VPCE
+        API -->|S3 Reports + DynamoDB via VPC Endpoint| VPCE
+        VPCE --> S3Models
+        VPCE --> S3Rep
+        VPCE --> DDB
         API -->|PutVectors / QueryVectors| S3Vec
-        API -->|PutObject evidence archive| S3Rep
-        API -->|PutItem / GetItem / UpdateItem / Query| DDB
         API -->|GetMetricData / Describe* / LookupEvents| CW
         Karp -->|ReceiveMessage / DeleteMessage| SQS
     end
@@ -80,7 +96,7 @@ sequenceDiagram
     participant A as FastAPI API (sentinel)
     participant AWS as AWS Read-Only APIs (Live mode only)
     participant V as S3 Vectors (runbooks)
-    participant N as Nemotron 3.5 Lightning (vLLM on L40S)
+    participant N as Nemotron (Envoy GW + llm-d EPP -> vLLM on L40S)
     participant W as Wasmtime Sandbox (0 host imports)
     participant S as S3 Reports + DynamoDB
 
@@ -113,11 +129,11 @@ sequenceDiagram
 
 | Boundary | Enforcement |
 | --- | --- |
-| Network exposure & auth | No public ALB/NLB or Ingress; private `ClusterIP` accessed only via loopback `127.0.0.1:8787` port-forward, CIDR-restricted EKS API endpoint, and Reviewer HTTP Basic Auth (`scripts/reviewer.sh`) |
+| Network exposure & auth | No public ALB/NLB or Ingress; inference routes through a private `ClusterIP`-only Envoy Gateway (`sentinel-inference-gateway`) + `llm-d` EPP (`BackendTrafficPolicy` circuit breaker), and the console is accessed only via loopback `127.0.0.1:8787` port-forward, CIDR-restricted EKS API endpoint, and Reviewer HTTP Basic Auth (`scripts/reviewer.sh`) |
 | Container & node hardening | Multi-stage **Chainguard Wolfi** runtime (`0` ECR scan findings across all severities), non-root `65532`, read-only rootfs, IMDSv2 enforced (`hopLimit=1`), and encrypted `gp3` EBS volumes on all CPU/GPU nodes |
 | Durable queue & failover | DynamoDB `investigation-history` + `investigation-queue` GSIs with PITR, conditional `60s` leases (`15s` heartbeat), stale-worker fencing, and Karpenter SQS Spot interruption handling |
 | Agent tool & sandbox isolation | Baseline peak/mean/breaches run in trusted Python (exact Wasmtime parity, 0 sandbox pods). Optional extended diagnostics & Agentic Chat (`POST /api/chat`) dispatch Nemotron-proposed Python through `sentinel-broker` into one-shot **gVisor (`4.19.0-gvisor`, `runsc network=none`)** pods in `sentinel-sandbox` enforced by `ValidatingAdmissionPolicy` (8 CEL rules), `restricted` PSA, eBPF `NetworkPolicy/deny-all`, `ResourceQuota(pods=2)`, AST static guards, independent trusted verification, and redacted audit records |
-| Cloud permissions | EKS Pod Identity scopes writes strictly to `s3vectors` index, `reports/*` prefix in S3, and `sentinelops-investigations` in DynamoDB; live telemetry uses read-only calls with strict redaction of account IDs, secrets, and operator IPs |
+| Cloud permissions | EKS Pod Identity scopes writes strictly to `s3vectors` index, `reports/*` prefix in S3, and `sentinelops-investigations` in DynamoDB, while `sentinel/nemotron` holds read-only `s3:GetObject` + `s3:ListBucket` on `sentinelops-*-models` routed over `$0/mo` S3 and DynamoDB VPC Gateway Endpoints; live telemetry uses read-only calls with strict redaction of account IDs, secrets, and operator IPs |
 | Hallucination guard | Every model report must return valid JSON referencing only supplied `evidence_ids` and retrieved `citation_ids`; invalid references fail the investigation without archiving |
 | CI/CD & state supply chain | GitHub Actions authenticates via branch-scoped OIDC (`main` + immutable repo ID prefix), pushes immutable ECR digests, Flux reconciles pinned digests, and Terraform uses versioned encrypted S3 remote state with native lockfiles |
 

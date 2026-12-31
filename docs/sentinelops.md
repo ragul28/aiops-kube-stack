@@ -8,13 +8,13 @@ Use `bash scripts/review.sh` with the deployment profile and state directory to 
 
 | Owner | Resources |
 | --- | --- |
-| Terraform cluster root | Dedicated VPC, three public subnets, routes, IAM roles, EKS and add-ons, CPU and GPU pools, private ECR, S3 Vectors, reports bucket, DynamoDB and EKS Pod Identity |
+| Terraform cluster root | Dedicated VPC, three public subnets, `$0/mo` S3 and DynamoDB VPC Gateway Endpoints, routes, IAM roles, EKS and add-ons, CPU and GPU pools, private ECR, S3 Vectors, models and reports buckets, DynamoDB and EKS Pod Identities (`sentinel`, `nemotron`, `karpenter`) |
 | Terraform delivery root | GitHub OIDC trust for main, ECR publishing permissions scoped to one repository |
-| Terraform GitOps root | NVIDIA device plugin, Flux controllers, namespace, restricted reconciliation role, Git source and synchronization policy |
+| Terraform GitOps root | NVIDIA device plugin, Flux controllers, Karpenter + pools, KServe `v0.21.0`, `cert-manager`, Envoy Gateway + AI Gateway, LeaderWorkerSet, minimal Prometheus + KEDA, namespace, restricted reconciliation role, Git source and synchronization policy |
 | GitHub Actions | Build and test the application, publish the tested image with short-lived AWS access, commit its immutable digest to main |
-| Flux | Reconcile the API, model, service account and ClusterIP services from `gitops/sentinel`. Substitute deployment-specific resource names in memory. |
+| Flux | Reconcile the API (`SENTINEL_MAX_JOBS=4`), `LLMInferenceService/nemotron`, governance policies, service accounts and ClusterIP services from `gitops/sentinel`. Substitute deployment-specific resource names in memory. |
 
-The GPU worker is a Karpenter-provisioned Spot `g6e.xlarge` (or `g6e.2xlarge`, with weighted On-Demand fallback once regional G/VT On-Demand quota is enabled) with one NVIDIA L40S 48 GB GPU. The model server uses [Nemotron 3.5 Lightning NVFP4](https://huggingface.co/nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-NVFP4) at a pinned revision with CUDA Graphs (`PIECEWISE`), `--max-model-len 8192`, `--max-num-seqs 32`, `--gpu-memory-utilization 0.90`, and `--async-scheduling` (delivering `805 tok/s` on 1 GPU and `1,920.6 tok/s` across 2 GPUs). The CPU pool hosts the 0-CVE Chainguard Wolfi application container, retrieval, and coordination. The sandbox runs a fixed analytical kernel with 64 KiB of memory and a fuel limit. It exposes no filesystem, networking, shell or AWS credentials to model calls. The application uses a separate IAM role for its own storage. See the [API guide](sentinel-api.md).
+The GPU worker is a Karpenter-provisioned Spot `g6e.xlarge` (or `g6e.2xlarge`, with weighted On-Demand fallback once regional G/VT On-Demand quota is enabled) with one NVIDIA L40S 48 GB GPU. Inference is managed by KServe `v0.21.0` (`LLMInferenceService/nemotron`) behind a private `ClusterIP`-only Envoy Gateway (`1.8.1`, `sentinel-inference-gateway`) + Envoy AI Gateway (`v1.1.0`) and `llm-d` Endpoint Picker (`v0.10.0`) with prefix-cache/queue-aware routing and priority flow control (`sentinel-chat-high` vs `sentinel-investigation-standard`), autoscaled `1–2` by KEDA (`2.20.2`) + Prometheus (`83.4.0`) on `vllm:num_requests_waiting` and `vllm:kv_cache_usage_perc`. The model server streams pinned [Nemotron 3.5 Lightning NVFP4](https://huggingface.co/nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-NVFP4) weights (`21.58 GB`) from the regional S3 models bucket over the S3 VPC Gateway Endpoint directly into GPU VRAM via `--load-format runai_streamer`, running CUDA Graphs (`PIECEWISE`), `--max-model-len 8192`, `--max-num-seqs 32`, `--gpu-memory-utilization 0.90`, and `--async-scheduling` (delivering `805 tok/s` on 1 GPU and `1,920.6 tok/s` across 2 GPUs). The CPU pool hosts the 0-CVE Chainguard Wolfi application container (`SENTINEL_MAX_JOBS=4`), retrieval, and coordination. The sandbox runs a fixed analytical kernel with 64 KiB of memory and a fuel limit. It exposes no filesystem, networking, shell or AWS credentials to model calls. The application uses a separate IAM role for its own storage. See the [API guide](sentinel-api.md).
 
 ## Hardening
 
@@ -54,8 +54,8 @@ terraform -chdir=infra/gitops plan -out="$STATE_DIR/sync.tfplan"
 terraform -chdir=infra/gitops apply "$STATE_DIR/sync.tfplan"
 bash scripts/reviewer.sh init
 kubectl -n flux-system get gitrepositories,kustomizations
-kubectl -n sentinel get deployments,pods,services
-kubectl -n sentinel rollout status deployment/nemotron --timeout=30m
+kubectl -n sentinel get llminferenceservice,deployments,pods,services
+kubectl -n sentinel wait --for=condition=Ready llminferenceservice/nemotron --timeout=30m
 bash scripts/review.sh
 ```
 
