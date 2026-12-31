@@ -483,7 +483,7 @@
         <div class="kpi">
           <span class="kpi-label">Hardened Zero-CVE Stack</span>
           <span class="kpi-val mono" style="color: var(--green);">0 ECR CVEs · 8/8</span>
-          <span class="kpi-sub">Chainguard Wolfi · Encrypted gp3 · Reviewer Auth · 64 KiB WASM</span>
+          <span class="kpi-sub">Chainguard Wolfi API &amp; Runner · gVisor 4.19 · network=none</span>
         </div>
         <div class="kpi">
           <span class="kpi-label">RAG Vector Knowledge</span>
@@ -575,9 +575,9 @@
 
               <g class="node-group active" data-node="wasm" tabindex="0">
                 <rect class="node-rect" x="30" y="290" width="356" height="74"/>
-                <text class="node-title" x="44" y="313">Wasmtime Agent Sandbox (sentinel/tools.py)</text>
-                <text class="node-sub" x="44" y="331">Fresh Instance · 64 KiB fixed RAM · 1M fuel</text>
-                <text class="node-sub" x="44" y="349">0 host imports · 0 WASI · 0 FS · 0 Net · 0 AWS</text>
+                <text class="node-title" x="44" y="313">gVisor Agent Sandbox + Broker (sentinel-sandbox)</text>
+                <text class="node-sub" x="44" y="331">4.19.0-gvisor (runsc network=none) · Karpenter min=0</text>
+                <text class="node-sub" x="44" y="349">VAP 8 rules · eBPF deny-all · 0 creds · 210ms exec</text>
               </g>
 
               <g class="node-group" data-node="gpu" tabindex="0">
@@ -849,7 +849,8 @@
                 <tr><td><strong>2-GPU Scale-Out &amp; Benchmark</strong></td><td>Calibrated <code class="mono">hpa/nemotron</code> (<code class="mono">30%</code> CPU) scaled <code class="mono">1 &rarr; 2</code> Spot L40S GPUs, achieving <strong>1,920.6 tok/s aggregate</strong> (<code class="mono">60.0 tok/s/req</code>, <code class="mono">0.34s</code> TTFT, <code class="mono">3.00s</code> wall at 32 streams).</td></tr>
                 <tr><td><strong>Controlled Spot GPU Drain</strong></td><td>Cordoned &amp; drained live Spot GPU in <code class="mono">7s</code> mid-flight: <strong>5/5 investigations completed (4.1–7.6s)</strong>, <strong>15/15 API uptime probes OK (0 errors)</strong>, clean return to 1 GPU.</td></tr>
                 <tr><td><strong>API HPA &amp; Karpenter v1.16</strong></td><td>API HPA scaled <code class="mono">2 &rarr; 6</code> pods (<code class="mono">329%/70%</code> CPU); Karpenter v1.16 live with weighted <code class="mono">gpu-spot</code> (100), <code class="mono">gpu-ondemand</code> (10), <code class="mono">cpu-workloads</code> (50), and SQS Spot interruption queue.</td></tr>
-                <tr><td><strong>Security &amp; 0-CVE Wolfi Scan</strong></td><td><strong>8/8 PASS (100%)</strong> live security controls; Chainguard Wolfi image scanned in AWS ECR with <strong>0 findings (0 CRITICAL/HIGH/MED/LOW)</strong>; 5-scenario smoke test <code class="mono">74s &rarr; 36s</code>.</td></tr>
+                <tr><td><strong>gVisor Sandbox &amp; Harness</strong></td><td><strong>10/10 PASS</strong> (<code class="mono">scripts/sandbox-harness.py</code>): real <code class="mono">4.19.0-gvisor</code> kernel, <strong>0/4</strong> blocked network paths, 0 SA/AWS creds, API admission denial, all 5 simulations + 2 live CPU scenarios + Agentic Chat <code class="mono">explore_metrics</code> verified (<code class="mono">209–316ms</code> exec, <code class="mono">0</code> residual jobs).</td></tr>
+                <tr><td><strong>Security &amp; 0-CVE Wolfi Scan</strong></td><td><strong>8/8 PASS (100%)</strong> live security controls; both Chainguard Wolfi API and <code class="mono">sandbox-runner</code> images scanned in AWS ECR with <strong>0 findings</strong>; 5-scenario smoke test <code class="mono">74s &rarr; 36s</code>.</td></tr>
               </tbody>
             </table>
           </div>
@@ -921,14 +922,14 @@
         ]
       },
       wasm: {
-        badge: 'Zero-Import Sandbox',
+        badge: 'gVisor 4.19 · 0/4 Net',
         badgeClass: 'purple',
-        title: 'Wasmtime Isolated Tool Sandbox',
-        summary: 'Executes metric analytics (peak, mean, strict threshold breaches) inside an embedded WebAssembly module compiled from WAT. Every tool invocation creates a brand-new Store and Instance with 64 KiB fixed non-growable memory, a 1,000,000-instruction fuel budget, and literally zero host imports or WASI.',
+        title: 'Isolated gVisor Agent Sandbox & Broker (009)',
+        summary: 'Baseline peak/mean/breaches execute in trusted Python (exact Wasmtime parity, 0 sandbox pods). Extended diagnostics (sustained_breach, event_counts) and Agentic Exploration Chat (explore_metrics) dispatch Nemotron-proposed Python via sentinel-broker into one-shot gVisor (4.19.0-gvisor, runsc network=none) Jobs on a Karpenter sandbox-gvisor pool (min=0, $0/hr idle).',
         specs: [
-          ['Code & Tests', 'sentinel/tools.py + sentinel/test_tools.py (23 tests)'],
-          ['Memory & Fuel', '1 page (65,536 bytes max), FUEL_BUDGET = 1,000,000'],
-          ['Attack Surface', 'No FS, no network, no env vars, no AWS creds, no LLM-supplied code']
+          ['Isolation', 'gVisor runsc (network=none) + eBPF NetworkPolicy/deny-all + ValidatingAdmissionPolicy (8 CEL rules) + restricted PSA'],
+          ['Verification', 'AST static guard + independent trusted ground-truth verifier + 0-CVE Wolfi runner + redacted SHA-256 audit'],
+          ['Live Harness', '10/10 PASS (scripts/sandbox-harness.py): 0/4 network paths, 0 creds, 209–316ms exec, 2.1–2.9s overhead, 0 residuals']
         ]
       },
       gpu: {

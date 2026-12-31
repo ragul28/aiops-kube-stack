@@ -29,13 +29,19 @@ flowchart TB
                 end
 
                 subgraph CPUNode["On-Demand cpu-secure (t3.large) + Karpenter cpu-workloads (Spot/OD)"]
-                    API["sentinel Deployment (2–6 HPA · 0-CVE Wolfi FastAPI + Next.js)\nReviewer Basic Auth · EKS Pod Identity"]
+                    API["sentinel Deployment (2–6 HPA · 0-CVE Wolfi FastAPI + Next.js)\nReviewer Basic Auth · Agentic Chat Space · Trusted Python Baseline"]
+                    Broker["sentinel-broker Deployment (Scoped RBAC -> sentinel-sandbox)\nOne-shot Job dispatcher · Concurrency cap (2) · Orphan sweeper"]
                     Karp["Karpenter v1.16 Controller\nSQS + EventBridge Spot Interruption Handler"]
                     BGE["FastEmbed BAAI/bge-small-en-v1.5\n(Offline 384-dim embeddings)"]
-                    WASM["Wasmtime Isolated Sandbox\nFresh instance, 64 KiB cap, fuel limit, 0 imports"]
                     API --> BGE
-                    API --> WASM
+                    API -->|Bearer auth :8090| Broker
                 end
+
+                subgraph SandboxNode["Karpenter sandbox-gvisor (min=0, $0/hr idle) · AL2023 + runsc"]
+                    GVisor["sentinel-sandbox Namespace (restricted PSA · deny-all eBPF · VAP)\nOne-shot 0-CVE Wolfi Runner · 4.19.0-gvisor · network=none · 0 creds"]
+                end
+
+                Broker -->|Immutable Secret + Job| GVisor
 
                 subgraph GPUNode["Karpenter gpu-spot (w=100) + gpu-ondemand (w=10) · 1–2 × L40S 48 GB"]
                     DevicePlugin["NVIDIA Device Plugin (workload=gpu)"]
@@ -110,7 +116,7 @@ sequenceDiagram
 | Network exposure & auth | No public ALB/NLB or Ingress; private `ClusterIP` accessed only via loopback `127.0.0.1:8787` port-forward, CIDR-restricted EKS API endpoint, and Reviewer HTTP Basic Auth (`scripts/reviewer.sh`) |
 | Container & node hardening | Multi-stage **Chainguard Wolfi** runtime (`0` ECR scan findings across all severities), non-root `65532`, read-only rootfs, IMDSv2 enforced (`hopLimit=1`), and encrypted `gp3` EBS volumes on all CPU/GPU nodes |
 | Durable queue & failover | DynamoDB `investigation-history` + `investigation-queue` GSIs with PITR, conditional `60s` leases (`15s` heartbeat), stale-worker fencing, and Karpenter SQS Spot interruption handling |
-| Agent tool execution | Wasmtime runs a fresh linear-memory instance (`64 KiB`, fuel-capped) per call with zero host imports, no WASI, no filesystem, no network, and no AWS credentials |
+| Agent tool & sandbox isolation | Baseline peak/mean/breaches run in trusted Python (exact Wasmtime parity, 0 sandbox pods). Optional extended diagnostics & Agentic Chat (`POST /api/chat`) dispatch Nemotron-proposed Python through `sentinel-broker` into one-shot **gVisor (`4.19.0-gvisor`, `runsc network=none`)** pods in `sentinel-sandbox` enforced by `ValidatingAdmissionPolicy` (8 CEL rules), `restricted` PSA, eBPF `NetworkPolicy/deny-all`, `ResourceQuota(pods=2)`, AST static guards, independent trusted verification, and redacted audit records |
 | Cloud permissions | EKS Pod Identity scopes writes strictly to `s3vectors` index, `reports/*` prefix in S3, and `sentinelops-investigations` in DynamoDB; live telemetry uses read-only calls with strict redaction of account IDs, secrets, and operator IPs |
 | Hallucination guard | Every model report must return valid JSON referencing only supplied `evidence_ids` and retrieved `citation_ids`; invalid references fail the investigation without archiving |
 | CI/CD & state supply chain | GitHub Actions authenticates via branch-scoped OIDC (`main` + immutable repo ID prefix), pushes immutable ECR digests, Flux reconciles pinned digests, and Terraform uses versioned encrypted S3 remote state with native lockfiles |
