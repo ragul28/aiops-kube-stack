@@ -1,4 +1,4 @@
-- [ ] Extend `infra/cluster/storage.tf` and `infra/gitops/bootstrap/templates/sync.yaml` with read-only AWS & K8s observability permissions, verify Terraform tests, and apply.
-- [ ] Expand `sentinel/live_aws.py`, `sentinel/scenarios.py`, `sentinel/server.py`, and `sentinel/test_server.py` for correlating metrics, live logs, AWS resource/cost map, security posture, and CloudTrail audit trail.
-- [ ] Redesign `web/` in modern dark theme with `TopologyCostView`, `SecurityAuditView`, `ArchitectureView`, correlating metrics strip, and live resource log viewer.
-- [ ] Run full local verification, build Next.js, push to `main`, verify CI/Flux rollout, and verify all Cloud OS views and live investigations on EKS in Chrome.
+- [x] Extend `infra/cluster/storage.tf` and `infra/gitops/bootstrap/templates/sync.yaml` with read-only AWS & K8s observability permissions, verify Terraform tests, and apply.
+- [x] Expand `sentinel/live_aws.py`, `sentinel/scenarios.py`, `sentinel/server.py`, and `sentinel/test_server.py` for correlating metrics, live logs, AWS resource/cost map, security posture, and CloudTrail audit trail.
+- [x] Redesign `web/` in modern dark theme with `TopologyCostView`, `SecurityAuditView`, `ArchitectureView`, correlating metrics strip, and live resource log viewer.
+- [x] Run full local verification, build Next.js, push to `main`, verify CI/Flux rollout, and verify all Cloud OS views and live investigations on EKS in Chrome.

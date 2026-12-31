@@ -142,7 +142,7 @@ resource "aws_iam_role_policy" "telemetry" {
       },
       {
         Effect   = "Allow"
-        Action   = ["s3:ListBucket", "s3:GetBucketEncryption", "s3:GetPublicAccessBlock"]
+        Action   = ["s3:ListBucket", "s3:GetEncryptionConfiguration", "s3:GetBucketPublicAccessBlock"]
         Resource = "arn:aws:s3:::${var.name}-${var.account}-reports"
       },
       {

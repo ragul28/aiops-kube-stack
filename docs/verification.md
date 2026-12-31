@@ -43,3 +43,14 @@ GitHub Actions [run 52932963837](https://github.com/ragul28/aiops-kube-stack/act
 | Live GPU investigation | `live-gpu-ingress` (`887003b9-de40-455f-bd0f-e17105a62ea6`) analyzed real CloudWatch `NetworkIn` (peak `17239.52 MB/min`, 3 breaches) in Wasmtime, cited `live-gpu` (`0.861`), and archived grounded evidence to S3 |
 | Live DynamoDB investigation | `live-dynamodb` (`f6408384-41bc-4e29-93dc-1fd36796834e`) analyzed real CloudWatch `ConsumedReadCapacityUnits` (peak `26.0 RCU`, 2 breaches) in Wasmtime, cited `live-eks-storage` (`0.845`), and archived grounded evidence to S3 |
 | Regression smoke test | `python3 scripts/test-sentinel.py --url http://127.0.0.1:8787 --scenario latency` passed after the dual-mode rollout |
+
+### Holistic Cloud OS & Dark Theme verification (`0c05564`)
+
+GitHub Actions [run 52947717174](https://github.com/ragul28/aiops-kube-stack/actions/runs/52947717174) published digest `sha256:f48a809c840c5ee0824e7e27033da3d7f9dfa63d2c2ba1e02f3d64408833ba24` and Flux rolled out `0c05564` with read-only AWS Cloud OS IAM and namespace-scoped Kubernetes pod-log RBAC.
+
+| Check | Observed result |
+| --- | --- |
+| Live Topology & Cost (`GET /api/cloud/overview`) | Mapped 8 live AWS resources, `$1.5667/hr` (`$1,143.72/mo` est.), `39.3%` Spot savings across 4 `us-west-2` AZ quotes, and 2 active FinOps signals |
+| Live Security & Audit (`GET /api/cloud/security`) | `6/8` passing (`75%`), `0` failures, `2` authentic warnings (unencrypted EBS root volumes, ECR `scanOnPush=False`), and `40` live CloudTrail audit events |
+| Live EKS Pod Logs (`GET /api/cloud/logs`) | Streamed `33` live pod log lines from `nemotron` and `sentinel` plus `20` Kubernetes events directly via in-cluster read-only RBAC |
+| Dark-Theme Chrome Check | All 6 tabs (`Investigations`, `Topology & Cost`, `Security & Audit`, `History`, `Runbooks`, `Architecture`) verified on `http://127.0.0.1:8787/` with obsidian dark background (`rgb(9, 9, 11)`), zero console errors, and zero failed HTTP requests |

@@ -42,7 +42,7 @@ run "sentinel_gpu" {
   assert {
     condition = alltrue([
       for action in flatten([for s in jsondecode(aws_iam_role_policy.telemetry[0].policy).Statement : s.Action]) :
-      can(regex("^(cloudwatch:Get|ec2:Describe|eks:Describe|dynamodb:Describe|cloudtrail:Lookup|s3:ListBucket|s3:GetBucket|s3:GetPublicAccessBlock|ecr:Describe)", action))
+      can(regex("^(cloudwatch:Get|ec2:Describe|eks:Describe|dynamodb:Describe|cloudtrail:Lookup|s3:ListBucket|s3:GetEncryptionConfiguration|s3:GetBucketPublicAccessBlock|ecr:Describe)", action))
     ]) && contains(flatten([for s in jsondecode(aws_iam_role_policy.telemetry[0].policy).Statement : s.Action]), "cloudwatch:GetMetricData")
     error_message = "Live telemetry permissions must be strictly read-only."
   }
