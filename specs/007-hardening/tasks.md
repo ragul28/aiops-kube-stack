@@ -1,1 +1,8 @@
-- [ ] Verify P0 and P1 controls and two live investigations.
+- [x] Require reviewer authentication and test telemetry redaction.
+- [x] Verify encryption on both worker types and ECR scan-on-push on the runtime image.
+- [x] Verify bounded indexed history, lease recovery and S3 evidence grounding.
+- [x] Migrate the three deployment roots to versioned, encrypted S3 state and verify locking and restore on a disposable key.
+- [x] Verify Metrics Server, both HPAs, Cluster Autoscaler discovery and Spot capacity rebalancing with one GPU normally and a maximum of two.
+- [x] Verify five simulations, live-gpu-cpu and live-cpu-node against archived evidence.
+- [ ] Follow up on ECR findings remaining after the runtime package upgrade.
+- [ ] Exercise load-driven GPU scale-out and an actual Spot interruption. The live cutover used replacement workers and the recovery drill used an abandoned job lease.

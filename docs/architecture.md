@@ -28,7 +28,7 @@ flowchart TB
                     Flux["Flux v2 Controllers\nGitRepository + Kustomization"]
                 end
 
-                subgraph CPUNode["On-Demand CPU Node (t3.large)"]
+                subgraph CPUNode["1–3 On-Demand CPU Nodes (t3.large)"]
                     API["sentinel Deployment (FastAPI + Next.js static export)\nEKS Pod Identity (sentinelops-sentinel-*)"]
                     BGE["FastEmbed BAAI/bge-small-en-v1.5\n(Offline 384-dim embeddings)"]
                     WASM["Wasmtime Isolated Sandbox\nFresh instance, 64 KiB cap, fuel limit, 0 imports"]
@@ -36,7 +36,7 @@ flowchart TB
                     API --> WASM
                 end
 
-                subgraph GPUNode["Spot GPU Node (g6e.xlarge, NVIDIA L40S 48 GB)"]
+                subgraph GPUNode["1–2 Spot GPU Nodes (g6e.xlarge, NVIDIA L40S 48 GB)"]
                     DevicePlugin["NVIDIA Device Plugin"]
                     VLLM["nemotron Deployment (vLLM v0.27.1)\nNemotron-3.5-Lightning-30B-A3B-NVFP4"]
                 end
@@ -54,7 +54,7 @@ flowchart TB
 
         API -->|PutVectors / QueryVectors| S3Vec
         API -->|PutObject evidence archive| S3Rep
-        API -->|PutItem / GetItem / Scan| DDB
+        API -->|PutItem / GetItem / UpdateItem / Query| DDB
         API -->|GetMetricData / Describe*| CW
     end
 

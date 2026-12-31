@@ -10,7 +10,7 @@ The private dashboard serves at `/` from the SentinelOps application container o
 | GET | `/api/scenarios` | Five synthetic incident fixtures (`mode=simulation`, default), live read-only AWS sandbox telemetry (`mode=live`, optional `refresh=true`), or both (`mode=all`) |
 | POST | `/api/investigations` | HTTP 202 and an investigation ID for a simulation (`{"scenario":"batch"}`) or live AWS (`{"scenario":"live-gpu-ingress"}`) request |
 | GET | `/api/investigations/{id}` | The report, with status `running`, `complete` or `failed` |
-| GET | `/api/investigations` | All reports, newest first |
+| GET | `/api/investigations` | Up to 50 reports, newest first. Set `limit` to request fewer |
 | GET | `/api/cloud/overview` | Read-only live AWS resource topology, Spot AZ price comparison, hourly/monthly cost breakdown, and cost anomaly signals |
 | GET | `/api/cloud/security` | Automated read-only AWS & runtime security/compliance controls plus recent CloudTrail audit events |
 | GET | `/api/cloud/logs` | Unified live stream of CloudTrail audit events, namespace-scoped EKS pod logs (`sentinel`, `nemotron`), and Kubernetes events |
@@ -21,6 +21,7 @@ Poll the report after submission. Running and failed reports can omit fields rea
 
 | Variable | Purpose |
 | --- | --- |
+| `SENTINEL_PASSWORD` | Reviewer secret from Kubernetes, at least 32 characters |
 | `AWS_REGION` | AWS region for evidence storage |
 | `VECTOR_BUCKET`, `VECTOR_INDEX` | S3 Vectors bucket and cosine index with 384 float32 dimensions |
 | `REPORT_BUCKET` | S3 evidence bucket |
@@ -32,7 +33,7 @@ At startup the service upserts five runbooks using semantic embeddings from `BAA
 
 Nemotron requests the metric calculation through a native function call or a structured JSON tool decision. The backend validates the scenario against the request and runs the bundled series through the Wasmtime sandbox. A second inference receives the calculated result and returns a report with references to the supplied evidence and retrieved runbooks. Missing or unknown references fail the investigation. [vLLM tool calling](https://docs.vllm.ai/en/latest/features/tool_calling/)
 
-The backend persists progress and history in DynamoDB using `PutItem`, `GetItem` and `Scan`. Successful reports are archived with `PutObject` at `reports/{id}.json` in the evidence bucket before DynamoDB publishes the completed state. Each archive includes the source metric series, threshold, observations, runbook citations, analysis and model-selected references.
+The backend persists progress and history in DynamoDB using `PutItem`, `GetItem`, `UpdateItem` and indexed `Query`. Successful reports are archived with `PutObject` at `reports/{id}.json` or `reports/{id}/{attempt-token}.json` after recovery in the evidence bucket before DynamoDB publishes the completed state. Each archive includes the source metric series, threshold, observations, runbook citations, analysis and model-selected references.
 
 ## Verification
 

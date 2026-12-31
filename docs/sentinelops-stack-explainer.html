@@ -817,7 +817,7 @@
                 <td><strong>Security &amp; Compliance</strong></td>
                 <td class="mono">Security &amp; Audit</td>
                 <td>8 automated live controls mapped to CIS AWS, CIS EKS, SOC2, SLSA, OWASP LLM</td>
-                <td>Show 6/8 passing controls + authentic live findings (unencrypted EBS root volumes, ECR scanOnPush=False)</td>
+                <td>Verify worker volume encryption and ECR scanning. Review image findings separately.</td>
               </tr>
               <tr>
                 <td><strong>Audit &amp; Forensics</strong></td>
@@ -848,7 +848,7 @@
                 <tr><td><strong>5 Simulation Scenarios</strong></td><td>All 5 passed <code class="mono">scripts/test-sentinel.py</code> with native tool calls, exact Wasmtime math, rank-1 citations, and verified S3 archives.</td></tr>
                 <tr><td><strong>Live Load Drill Incident</strong></td><td>240 concurrent scans spiked real DynamoDB CloudWatch to <strong>3,360 RCU</strong>; Nemotron diagnosed the history-scan burst in 14s.</td></tr>
                 <tr><td><strong>Live GPU Download Burst</strong></td><td>CloudWatch <code class="mono">NetworkIn</code> captured the real <strong>17,239.5 MB/min</strong> Nemotron NVFP4 shard download on Spot <code class="mono">i-0d4c7f489966615b7</code>.</td></tr>
-                <tr><td><strong>Live Security &amp; Logs</strong></td><td>6/8 controls PASS, 2 real WARN (EBS encryption, ECR scan), 0 FAIL; 33 live pod log lines + 20 K8s events + 40 CloudTrail events.</td></tr>
+                <tr><td><strong>Live Security &amp; Logs</strong></td><td>Historical baseline before hardening was 6/8 controls PASS, 2 WARN (EBS encryption, ECR scan), 0 FAIL; 33 live pod log lines + 20 K8s events + 40 CloudTrail events.</td></tr>
               </tbody>
             </table>
           </div>

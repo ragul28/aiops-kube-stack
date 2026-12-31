@@ -4,6 +4,8 @@ Terraform installs Cluster Autoscaler and Metrics Server in `kube-system`. Apply
 
 The `cpu-secure` pool scales from one to three nodes, and `gpu-secure` scales from one to two subject to Spot capacity. Use Terraform to change those bounds. The autoscaler owns desired capacity within the bounds. Kubernetes retains two to six Sentinel API replicas and one to two Nemotron replicas, targeting 70% of each container's CPU request. Nemotron averages utilization across its model containers and keeps its higher replica recommendation for at least ten minutes before scaling down. Each extra model replica needs a free GPU and must load its weights before serving traffic.
 
+The GPU Auto Scaling group uses capacity rebalancing. EKS requests replacement Spot capacity when an instance is at risk. At the one-node minimum, inference can pause while a new worker joins and loads the model. The HPA uses CPU as a proxy and can miss workloads that saturate only the GPU.
+
 ## Verify a rollout
 
 Run these checks against the intended EKS context after both Terraform roots and Flux finish reconciling.
