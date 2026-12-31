@@ -12,7 +12,7 @@ export default function Sparkline({ series, threshold, selected = false, width =
           y1={height / 2}
           x2={width - 2}
           y2={height / 2}
-          stroke="#E5E5E5"
+          stroke="#27272A"
           strokeWidth="1"
           strokeDasharray="2 2"
         />
@@ -62,8 +62,8 @@ export default function Sparkline({ series, threshold, selected = false, width =
           y1={thresholdY.toFixed(1)}
           x2={width - padX}
           y2={thresholdY.toFixed(1)}
-          stroke="#DC2626"
-          strokeOpacity="0.38"
+          stroke="#EF4444"
+          strokeOpacity="0.45"
           strokeWidth="1"
           strokeDasharray="2 2"
         />
@@ -71,7 +71,7 @@ export default function Sparkline({ series, threshold, selected = false, width =
       {valid.length > 1 ? (
         <polyline
           fill="none"
-          stroke={selected ? '#2563EB' : '#525252'}
+          stroke={selected ? '#60A5FA' : '#71717A'}
           strokeWidth="1.4"
           strokeLinejoin="round"
           strokeLinecap="round"
@@ -82,7 +82,7 @@ export default function Sparkline({ series, threshold, selected = false, width =
         cx={lastX.toFixed(1)}
         cy={lastY.toFixed(1)}
         r="2"
-        fill={lastBreaches ? '#DC2626' : selected ? '#2563EB' : '#111111'}
+        fill={lastBreaches ? '#EF4444' : selected ? '#60A5FA' : '#E4E4E7'}
       />
     </svg>
   );

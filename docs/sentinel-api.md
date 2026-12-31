@@ -11,6 +11,9 @@ The private dashboard serves at `/` from the SentinelOps application container o
 | POST | `/api/investigations` | HTTP 202 and an investigation ID for a simulation (`{"scenario":"batch"}`) or live AWS (`{"scenario":"live-gpu-ingress"}`) request |
 | GET | `/api/investigations/{id}` | The report, with status `running`, `complete` or `failed` |
 | GET | `/api/investigations` | All reports, newest first |
+| GET | `/api/cloud/overview` | Read-only live AWS resource topology, Spot AZ price comparison, hourly/monthly cost breakdown, and cost anomaly signals |
+| GET | `/api/cloud/security` | Automated read-only AWS & runtime security/compliance controls plus recent CloudTrail audit events |
+| GET | `/api/cloud/logs` | Unified live stream of CloudTrail audit events, namespace-scoped EKS pod logs (`sentinel`, `nemotron`), and Kubernetes events |
 
 Poll the report after submission. Running and failed reports can omit fields reached later in the investigation. The service accepts two concurrent investigations per application process and returns HTTP 429 with a retry interval when both workers are busy. An unready dependency returns HTTP 503 for new submissions.
 

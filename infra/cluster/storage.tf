@@ -114,8 +114,17 @@ resource "aws_iam_role_policy" "telemetry" {
     Version = "2012-10-17"
     Statement = [
       {
-        Effect   = "Allow"
-        Action   = ["cloudwatch:GetMetricData", "ec2:DescribeInstances"]
+        Effect = "Allow"
+        Action = [
+          "cloudwatch:GetMetricData",
+          "ec2:DescribeInstances",
+          "ec2:DescribeVolumes",
+          "ec2:DescribeSecurityGroups",
+          "ec2:DescribeSubnets",
+          "ec2:DescribeVpcs",
+          "ec2:DescribeSpotPriceHistory",
+          "cloudtrail:LookupEvents"
+        ]
         Resource = "*"
       },
       {
@@ -130,6 +139,16 @@ resource "aws_iam_role_policy" "telemetry" {
         Effect   = "Allow"
         Action   = ["dynamodb:DescribeTable"]
         Resource = "arn:aws:dynamodb:${var.region}:${var.account}:table/${var.name}-investigations"
+      },
+      {
+        Effect   = "Allow"
+        Action   = ["s3:ListBucket", "s3:GetBucketEncryption", "s3:GetPublicAccessBlock"]
+        Resource = "arn:aws:s3:::${var.name}-${var.account}-reports"
+      },
+      {
+        Effect   = "Allow"
+        Action   = ["ecr:DescribeRepositories", "ecr:DescribeImages"]
+        Resource = "arn:aws:ecr:${var.region}:${var.account}:repository/${var.name}"
       }
     ]
   })

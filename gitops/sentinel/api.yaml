@@ -31,7 +31,7 @@ spec:
         app: sentinel
     spec:
       serviceAccountName: sentinel
-      automountServiceAccountToken: false
+      automountServiceAccountToken: true
       nodeSelector:
         eks.amazonaws.com/nodegroup: cpu
       securityContext:

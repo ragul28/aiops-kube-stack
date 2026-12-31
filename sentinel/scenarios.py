@@ -472,4 +472,23 @@ RUNBOOKS: list[dict[str, str]] = [
             "DynamoDB PutItem latency remains under 20 ms, and /health reports ready."
         ),
     },
+    {
+        "id": "live-cost-security",
+        "title": "Runbook: EKS Spot GPU Cost Run-Rate, Cross-AZ Pricing & Compliance Posture",
+        "text": (
+            "Diagnosis: Compare live AWS EC2 Spot price history for g6e.xlarge "
+            "across availability zones against the hourly cluster run-rate "
+            "budget (EKS control plane, On-Demand CPU node, gp3 EBS volumes, "
+            "and Spot GPU worker). Correlate run-rate spikes with Spot market "
+            "tightening or attached volume growth, and review Security & Audit "
+            "posture for unencrypted EBS volumes, ECR scan settings, and "
+            "unexpected CloudTrail write events. Safe Mitigation: Keep the GPU "
+            "nodegroup on Spot with multiple g6e instance types or shift to "
+            "lower-priced AZs during scheduled maintenance, tear down the "
+            "sandbox when not under review, and enable EBS default encryption "
+            "for future worker nodes. Validation: Confirm hourly run-rate "
+            "stays below $1.75/hr, Spot savings remain above 25% vs On-Demand, "
+            "and CloudTrail shows no unauthorized write mutations."
+        ),
+    },
 ]

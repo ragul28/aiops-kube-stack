@@ -117,3 +117,30 @@ export async function createInvestigation(scenarioId, signal) {
   }
   return data;
 }
+
+export async function fetchCloudOverview(signal, refresh = false) {
+  const path = refresh ? '/api/cloud/overview?refresh=true' : '/api/cloud/overview';
+  const data = await requestJson(path, { signal });
+  if (!data || typeof data !== 'object') {
+    throw new ApiError('Received malformed Cloud OS overview.');
+  }
+  return data;
+}
+
+export async function fetchCloudSecurity(signal, refresh = false) {
+  const path = refresh ? '/api/cloud/security?refresh=true' : '/api/cloud/security';
+  const data = await requestJson(path, { signal });
+  if (!data || typeof data !== 'object') {
+    throw new ApiError('Received malformed security posture response.');
+  }
+  return data;
+}
+
+export async function fetchCloudLogs(signal, refresh = false) {
+  const path = refresh ? '/api/cloud/logs?refresh=true' : '/api/cloud/logs';
+  const data = await requestJson(path, { signal });
+  if (!data || typeof data !== 'object') {
+    throw new ApiError('Received malformed live logs response.');
+  }
+  return data;
+}

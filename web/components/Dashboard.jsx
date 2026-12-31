@@ -1,9 +1,12 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AlertCircle, Loader2, Play, RefreshCw, RotateCcw } from 'lucide-react';
+import { AlertCircle, Loader2, Play, RefreshCw, RotateCcw, Terminal } from 'lucide-react';
 import {
   createInvestigation,
+  fetchCloudLogs,
+  fetchCloudOverview,
+  fetchCloudSecurity,
   fetchInvestigation,
   fetchInvestigations,
   fetchScenarios,
@@ -25,6 +28,9 @@ import TelemetryChart from './TelemetryChart';
 import ReportView from './ReportView';
 import HistoryView from './HistoryView';
 import RunbooksView from './RunbooksView';
+import TopologyCostView from './TopologyCostView';
+import SecurityAuditView from './SecurityAuditView';
+import ArchitectureView from './ArchitectureView';
 
 function upsertReportNewestFirst(list, incoming) {
   if (!incoming || !incoming.id) return list;
@@ -59,6 +65,15 @@ export default function Dashboard() {
   const [investigations, setInvestigations] = useState([]);
   const [investigationsLoading, setInvestigationsLoading] = useState(true);
   const [investigationsError, setInvestigationsError] = useState('');
+
+  // Holistic Cloud OS state (topology/cost, security/audit, live logs)
+  const [cloudOverview, setCloudOverview] = useState(null);
+  const [cloudOverviewLoading, setCloudOverviewLoading] = useState(false);
+  const [cloudOverviewError, setCloudOverviewError] = useState('');
+  const [cloudSecurity, setCloudSecurity] = useState(null);
+  const [cloudLogs, setCloudLogs] = useState(null);
+  const [cloudSecurityLoading, setCloudSecurityLoading] = useState(false);
+  const [cloudSecurityError, setCloudSecurityError] = useState('');
 
   // Active investigation selection per view
   const [activeReportByScenario, setActiveReportByScenario] = useState({});
@@ -158,6 +173,40 @@ export default function Dashboard() {
     }
   }, []);
 
+  const loadCloudOverview = useCallback(async (signal, refresh = false) => {
+    setCloudOverviewLoading(true);
+    try {
+      const data = await fetchCloudOverview(signal, refresh);
+      if (!mountedRef.current) return;
+      setCloudOverview(data);
+      setCloudOverviewError('');
+    } catch (err) {
+      if (err?.name === 'AbortError' || !mountedRef.current) return;
+      setCloudOverviewError(err?.message || 'AWS resource & cost map is unavailable.');
+    } finally {
+      if (mountedRef.current) setCloudOverviewLoading(false);
+    }
+  }, []);
+
+  const loadCloudSecurity = useCallback(async (signal, refresh = false) => {
+    setCloudSecurityLoading(true);
+    try {
+      const [secData, logsData] = await Promise.all([
+        fetchCloudSecurity(signal, refresh),
+        fetchCloudLogs(signal, refresh).catch(() => null),
+      ]);
+      if (!mountedRef.current) return;
+      setCloudSecurity(secData);
+      if (logsData) setCloudLogs(logsData);
+      setCloudSecurityError('');
+    } catch (err) {
+      if (err?.name === 'AbortError' || !mountedRef.current) return;
+      setCloudSecurityError(err?.message || 'Security & audit posture is unavailable.');
+    } finally {
+      if (mountedRef.current) setCloudSecurityLoading(false);
+    }
+  }, []);
+
   // Initial parallel load
   useEffect(() => {
     const controller = new AbortController();
@@ -165,8 +214,17 @@ export default function Dashboard() {
     loadSimScenarios(controller.signal);
     loadLiveScenarios(controller.signal);
     loadInvestigations(controller.signal);
+    loadCloudOverview(controller.signal);
+    loadCloudSecurity(controller.signal);
     return () => controller.abort();
-  }, [loadStatus, loadSimScenarios, loadLiveScenarios, loadInvestigations]);
+  }, [
+    loadStatus,
+    loadSimScenarios,
+    loadLiveScenarios,
+    loadInvestigations,
+    loadCloudOverview,
+    loadCloudSecurity,
+  ]);
 
   // Periodic model readiness polling (faster when not ready)
   useEffect(() => {
@@ -375,6 +433,16 @@ export default function Dashboard() {
     setActiveTab('investigations');
   };
 
+  const handleInvestigateCost = (scenarioId) => {
+    const id = scenarioId || 'live-cost-runrate';
+    setSourceMode('live');
+    setSelectedByMode((prev) => ({ ...prev, live: id }));
+    setActiveTab('investigations');
+    if (liveScenarios.length === 0 && !liveLoading) {
+      loadLiveScenarios(undefined, true);
+    }
+  };
+
   const selectedStats = useMemo(
     () =>
       selectedScenario
@@ -407,6 +475,8 @@ export default function Dashboard() {
         historyCount={investigations.length}
         runbooksCount={citedRunbooksCount}
         activeRunningCount={runningReports.length}
+        resourceCount={cloudOverview?.summary?.resource_count ?? null}
+        warningCount={cloudSecurity?.summary?.warned ?? null}
       />
 
       <main className="main-container">
@@ -587,6 +657,63 @@ export default function Dashboard() {
                       unit={selectedScenario.unit}
                       metric={selectedScenario.metric}
                     />
+
+                    {/* Correlating AWS Metrics Strip (Live AWS mode) */}
+                    {Array.isArray(selectedScenario.correlating_metrics) &&
+                    selectedScenario.correlating_metrics.length > 0 ? (
+                      <div className="corr-block" aria-label="Correlating AWS metrics">
+                        <div className="corr-head">
+                          <span className="corr-title">Correlating AWS Metrics</span>
+                          <span className="mono text-muted">Same 2h live window</span>
+                        </div>
+                        <div className="corr-grid">
+                          {selectedScenario.correlating_metrics.map((m) => (
+                            <div key={m.label} className="corr-card">
+                              <div className="corr-card-top">
+                                <span className="corr-label">{m.label}</span>
+                                <span className="mono corr-ns">{m.namespace}</span>
+                              </div>
+                              <div className="mono corr-val">{m.latest}</div>
+                              <div className="mono corr-peak">Peak {m.peak}</div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    ) : null}
+
+                    {/* Live Resource Logs & CloudTrail Stream (Live AWS mode) */}
+                    {Array.isArray(selectedScenario.logs) && selectedScenario.logs.length > 0 ? (
+                      <div className="resource-logs" aria-label="Live resource logs">
+                        <div className="corr-head">
+                          <span className="corr-title">
+                            <Terminal size={12} style={{ marginRight: 6, verticalAlign: '-1px' }} />
+                            Live Resource Logs &amp; CloudTrail Events
+                          </span>
+                          <span className="mono text-muted">{selectedScenario.logs.length} recent</span>
+                        </div>
+                        <div className="log-console log-console--compact">
+                          {selectedScenario.logs.slice(0, 8).map((entry, idx) => (
+                            <div key={`${entry.timestamp}-${idx}`} className="log-line">
+                              <span className="mono log-ts">
+                                {entry.timestamp ? entry.timestamp.slice(11, 19) : '--:--:--'}
+                              </span>
+                              <span
+                                className={`pill pill--${
+                                  entry.level === 'error'
+                                    ? 'danger'
+                                    : entry.level === 'warn'
+                                      ? 'warn'
+                                      : 'neutral'
+                                }`}
+                              >
+                                {entry.source}
+                              </span>
+                              <span className="mono log-msg">{entry.message}</span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    ) : null}
                   </>
                 )}
               </div>
@@ -682,6 +809,29 @@ export default function Dashboard() {
               </section>
             ) : null}
           </div>
+        ) : activeTab === 'topology' ? (
+          <TopologyCostView
+            overview={cloudOverview}
+            loading={cloudOverviewLoading}
+            error={cloudOverviewError}
+            onRefresh={(force) => loadCloudOverview(undefined, force)}
+            onInvestigateCost={handleInvestigateCost}
+          />
+        ) : activeTab === 'security' ? (
+          <SecurityAuditView
+            security={cloudSecurity}
+            logs={cloudLogs}
+            loading={cloudSecurityLoading}
+            error={cloudSecurityError}
+            onRefresh={(force) => loadCloudSecurity(undefined, force)}
+          />
+        ) : activeTab === 'architecture' ? (
+          <ArchitectureView
+            status={status}
+            overview={cloudOverview}
+            security={cloudSecurity}
+            onNavigate={(tab) => setActiveTab(tab)}
+          />
         ) : activeTab === 'history' ? (
           <HistoryView
             investigations={investigations}

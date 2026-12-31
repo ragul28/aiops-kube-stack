@@ -5,8 +5,11 @@ import BrandMark from './BrandMark';
 
 const TABS = [
   { id: 'investigations', label: 'Investigations' },
+  { id: 'topology', label: 'Topology & Cost' },
+  { id: 'security', label: 'Security & Audit' },
   { id: 'history', label: 'History' },
   { id: 'runbooks', label: 'Runbooks' },
+  { id: 'architecture', label: 'Architecture' },
 ];
 
 export default function TopChrome({
@@ -23,6 +26,8 @@ export default function TopChrome({
   historyCount,
   runbooksCount,
   activeRunningCount,
+  resourceCount,
+  warningCount,
 }) {
   const modelLabel = status?.model || (statusLoading ? 'Checking model…' : 'Unavailable');
   const regionLabel = status?.region || (statusLoading ? '—' : 'Unknown region');
@@ -105,7 +110,11 @@ export default function TopChrome({
                   ? historyCount
                   : tab.id === 'runbooks'
                     ? runbooksCount
-                    : null;
+                    : tab.id === 'topology'
+                      ? resourceCount
+                      : tab.id === 'security'
+                        ? warningCount
+                        : null;
               return (
                 <button
                   key={tab.id}

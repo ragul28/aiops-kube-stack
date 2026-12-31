@@ -228,7 +228,7 @@ export default function TelemetryChart({ series, threshold, unit, metric }) {
                   y1={y}
                   x2={width - pad.right}
                   y2={y}
-                  stroke="#EFEFEF"
+                  stroke="#1E1E24"
                   strokeWidth="1"
                 />
                 <text
@@ -249,7 +249,7 @@ export default function TelemetryChart({ series, threshold, unit, metric }) {
             y1={baselineY}
             x2={width - pad.right}
             y2={baselineY}
-            stroke="#E5E5E5"
+            stroke="#2A2A32"
             strokeWidth="1"
           />
 
@@ -263,7 +263,7 @@ export default function TelemetryChart({ series, threshold, unit, metric }) {
                   y1={baselineY}
                   x2={x}
                   y2={baselineY + 4}
-                  stroke="#D4D4D4"
+                  stroke="#3F3F46"
                   strokeWidth="1"
                 />
                 <text
@@ -279,7 +279,7 @@ export default function TelemetryChart({ series, threshold, unit, metric }) {
           })}
 
           {/* Subtle flat area tint (no decorative gradient) */}
-          {areaPath ? <path d={areaPath} fill="#2563EB" fillOpacity="0.045" /> : null}
+          {areaPath ? <path d={areaPath} fill="#3B82F6" fillOpacity="0.11" /> : null}
 
           {/* Dashed threshold line */}
           {hasThreshold && thresholdY !== null ? (
@@ -289,8 +289,8 @@ export default function TelemetryChart({ series, threshold, unit, metric }) {
                 y1={thresholdY}
                 x2={width - pad.right}
                 y2={thresholdY}
-                stroke="#DC2626"
-                strokeOpacity="0.72"
+                stroke="#EF4444"
+                strokeOpacity="0.82"
                 strokeWidth="1.25"
                 strokeDasharray="4 4"
               />
@@ -310,13 +310,13 @@ export default function TelemetryChart({ series, threshold, unit, metric }) {
             <path
               d={linePath}
               fill="none"
-              stroke="#2563EB"
-              strokeWidth="1.75"
+              stroke="#60A5FA"
+              strokeWidth="1.85"
               strokeLinejoin="round"
               strokeLinecap="round"
             />
           ) : (
-            <circle cx={scale.xAt(0)} cy={scale.yAt(values[0])} r="3.5" fill="#2563EB" />
+            <circle cx={scale.xAt(0)} cy={scale.yAt(values[0])} r="3.5" fill="#60A5FA" />
           )}
 
           {/* Subtle dots on threshold breaches */}
@@ -329,8 +329,8 @@ export default function TelemetryChart({ series, threshold, unit, metric }) {
                     cx={scale.xAt(idx)}
                     cy={scale.yAt(v)}
                     r="2.4"
-                    fill="#FFFFFF"
-                    stroke="#DC2626"
+                    fill="#111114"
+                    stroke="#EF4444"
                     strokeWidth="1.4"
                   />
                 );
@@ -345,7 +345,7 @@ export default function TelemetryChart({ series, threshold, unit, metric }) {
                 y1={pad.top}
                 x2={activeX}
                 y2={baselineY}
-                stroke="#A3A3A3"
+                stroke="#52525B"
                 strokeWidth="1"
                 strokeDasharray="2 2"
               />
@@ -353,8 +353,8 @@ export default function TelemetryChart({ series, threshold, unit, metric }) {
                 cx={activeX}
                 cy={activeY}
                 r="4.25"
-                fill="#FFFFFF"
-                stroke={hasThreshold && activeVal > threshold ? '#DC2626' : '#2563EB'}
+                fill="#111114"
+                stroke={hasThreshold && activeVal > threshold ? '#EF4444' : '#60A5FA'}
                 strokeWidth="2"
               />
             </g>

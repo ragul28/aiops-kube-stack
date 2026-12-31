@@ -215,6 +215,9 @@ class InvestigationTests(unittest.TestCase):
         eks = Mock()
         cw = Mock()
         ddb = Mock()
+        ct = Mock()
+        s3_ro = Mock()
+        ecr = Mock()
         ec2.describe_instances.return_value = {
             "Reservations": [
                 {
@@ -238,7 +241,28 @@ class InvestigationTests(unittest.TestCase):
                 }
             ]
         }
-        eks.describe_cluster.return_value = {"cluster": {"status": "ACTIVE", "version": "1.36"}}
+        ec2.describe_volumes.return_value = {
+            "Volumes": [
+                {"VolumeId": "vol-1", "Size": 160, "VolumeType": "gp3", "Encrypted": False, "AvailabilityZone": "us-east-1b", "State": "in-use", "Attachments": [{"InstanceId": "i-gpu123"}]},
+                {"VolumeId": "vol-2", "Size": 40, "VolumeType": "gp3", "Encrypted": True, "AvailabilityZone": "us-east-1a", "State": "in-use", "Attachments": [{"InstanceId": "i-cpu456"}]},
+            ]
+        }
+        ec2.describe_vpcs.return_value = {"Vpcs": [{"VpcId": "vpc-1", "CidrBlock": "10.82.0.0/16", "State": "available"}]}
+        ec2.describe_security_groups.return_value = {"SecurityGroups": [{"GroupId": "sg-1", "GroupName": "eks", "IpPermissions": []}]}
+        ec2.describe_spot_price_history.return_value = {
+            "SpotPriceHistory": [
+                {"AvailabilityZone": "us-east-1b", "SpotPrice": "1.3600", "Timestamp": "2026-12-31T08:00:00Z"},
+                {"AvailabilityZone": "us-east-1b", "SpotPrice": "1.6200", "Timestamp": "2026-12-31T09:00:00Z"},
+                {"AvailabilityZone": "us-east-1a", "SpotPrice": "1.6800", "Timestamp": "2026-12-31T09:00:00Z"},
+            ]
+        }
+        eks.describe_cluster.return_value = {
+            "cluster": {
+                "status": "ACTIVE",
+                "version": "1.36",
+                "resourcesVpcConfig": {"vpcId": "vpc-1", "subnetIds": ["s1", "s2", "s3"], "publicAccessCidrs": ["192.0.2.1/32"]},
+            }
+        }
         eks.describe_nodegroup.side_effect = lambda clusterName, nodegroupName: {
             "nodegroup": {
                 "status": "ACTIVE",
@@ -254,14 +278,52 @@ class InvestigationTests(unittest.TestCase):
                 "BillingModeSummary": {"BillingMode": "PAY_PER_REQUEST"},
             }
         }
+        ct.lookup_events.return_value = {
+            "Events": [
+                {
+                    "EventId": "evt-1",
+                    "EventTime": "2026-12-31T09:00:00Z",
+                    "EventName": "DescribeInstances",
+                    "EventSource": "ec2.amazonaws.com",
+                    "Username": "sentinel",
+                    "ReadOnly": "true",
+                    "Resources": [{"ResourceType": "AWS::EC2::Instance", "ResourceName": "i-gpu123"}],
+                }
+            ]
+        }
+        s3_ro.list_objects_v2.return_value = {"KeyCount": 2, "Contents": [{"Size": 4096}, {"Size": 4096}]}
+        s3_ro.get_public_access_block.return_value = {
+            "PublicAccessBlockConfiguration": {
+                "BlockPublicAcls": True,
+                "IgnorePublicAcls": True,
+                "BlockPublicPolicy": True,
+                "RestrictPublicBuckets": True,
+            }
+        }
+        s3_ro.get_bucket_encryption.return_value = {
+            "ServerSideEncryptionConfiguration": {"Rules": [{"ApplyServerSideEncryptionByDefault": {"SSEAlgorithm": "AES256"}}]}
+        }
+        ecr.describe_repositories.return_value = {
+            "repositories": [{"imageTagMutability": "MUTABLE", "imageScanningConfiguration": {"scanOnPush": False}}]
+        }
+        ecr.describe_images.return_value = {"imageDetails": [{"imageSizeInBytes": 500_000_000}]}
         cw.get_metric_data.return_value = {
             "MetricDataResults": [
                 {"Id": "gpu_net_in", "Values": [104857600.0, 734003200.0, 1258291200.0]},
+                {"Id": "gpu_net_out", "Values": [2097152.0]},
                 {"Id": "gpu_cpu", "Values": [4.5, 24.8, 12.1]},
+                {"Id": "gpu_ebs_r", "Values": [10485760.0]},
+                {"Id": "gpu_ebs_w", "Values": [5242880.0]},
+                {"Id": "gpu_chk", "Values": [0.0]},
                 {"Id": "cpu_cpu", "Values": [3.2, 7.8, 5.1]},
+                {"Id": "cpu_net_in", "Values": [524288.0]},
                 {"Id": "cpu_net_out", "Values": [524288.0, 1048576.0]},
+                {"Id": "cpu_ebs_w", "Values": [1048576.0]},
+                {"Id": "cpu_chk", "Values": [0.0]},
                 {"Id": "ddb_rcu", "Values": [2.0, 18.0, 4.0]},
-                {"Id": "ddb_lat", "Values": [2.1, 2.5]},
+                {"Id": "ddb_wcu", "Values": [1.0, 3.0]},
+                {"Id": "ddb_lat_put", "Values": [2.1, 2.5]},
+                {"Id": "ddb_lat_scan", "Values": [4.2]},
             ]
         }
         session = Mock()
@@ -270,15 +332,33 @@ class InvestigationTests(unittest.TestCase):
             "eks": eks,
             "cloudwatch": cw,
             "dynamodb": ddb,
+            "cloudtrail": ct,
+            "s3": s3_ro,
+            "ecr": ecr,
         }[service]
         telemetry = LiveTelemetry(SETTINGS, session=session)
         client = self.serve(telemetry=telemetry)
 
         live_scenarios = client.get("/api/scenarios?mode=live").json()
         ids = [item["id"] for item in live_scenarios]
-        self.assertEqual(ids, ["live-gpu-ingress", "live-gpu-cpu", "live-cpu-node", "live-dynamodb"])
+        self.assertEqual(ids, ["live-gpu-ingress", "live-gpu-cpu", "live-cpu-node", "live-dynamodb", "live-cost-runrate"])
         self.assertTrue(all(item["source"] == "live" for item in live_scenarios))
+        self.assertTrue(all(item["correlating_metrics"] for item in live_scenarios))
         self.assertEqual(client.get("/api/scenarios?mode=invalid").status_code, 400)
+
+        overview = client.get("/api/cloud/overview").json()
+        self.assertGreater(overview["summary"]["hourly_usd"], 1.5)
+        self.assertGreaterEqual(len(overview["resources"]), 8)
+        self.assertEqual(len(overview["spot_by_az"]), 2)
+
+        security = client.get("/api/cloud/security").json()
+        self.assertEqual(security["summary"]["total"], 8)
+        ebs_ctrl = next(c for c in security["controls"] if c["id"] == "ctrl-ebs-enc")
+        self.assertEqual(ebs_ctrl["status"], "warn")
+        self.assertEqual(len(security["audit_events"]), 1)
+
+        logs_data = client.get("/api/cloud/logs").json()
+        self.assertEqual(len(logs_data["cloudtrail"]), 1)
 
         report_id = self.start(client, "live-gpu-ingress")
         report = self.finish(client, report_id)

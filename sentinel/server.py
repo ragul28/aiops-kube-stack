@@ -513,6 +513,36 @@ def create_app(settings=None, storage=None, model=None, telemetry=None):
     def status():
         return {"model": settings.model_name, "ready": app.state.ready, "region": settings.region}
 
+    @app.get("/api/cloud/overview")
+    def cloud_overview(refresh: bool = False):
+        try:
+            return get_telemetry().collect_overview(force=refresh)
+        except HTTPException:
+            raise
+        except Exception:
+            LOGGER.exception("Could not collect AWS resource and cost overview")
+            raise HTTPException(503, "AWS resource and cost overview is unavailable.") from None
+
+    @app.get("/api/cloud/security")
+    def cloud_security(refresh: bool = False):
+        try:
+            return get_telemetry().collect_security(force=refresh)
+        except HTTPException:
+            raise
+        except Exception:
+            LOGGER.exception("Could not collect AWS security and audit posture")
+            raise HTTPException(503, "AWS security and audit posture is unavailable.") from None
+
+    @app.get("/api/cloud/logs")
+    def cloud_logs(refresh: bool = False):
+        try:
+            return get_telemetry().collect_logs(force=refresh)
+        except HTTPException:
+            raise
+        except Exception:
+            LOGGER.exception("Could not collect live AWS and Kubernetes logs")
+            raise HTTPException(503, "Live logs are unavailable.") from None
+
     def get_storage():
         if app.state.storage is None:
             raise HTTPException(503, "Report storage is unavailable.")
