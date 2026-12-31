@@ -17,3 +17,18 @@ The live test used eksctl and CloudFormation for the temporary cluster and AWS C
 The CUDA job finished before eksctl installed an additional NVIDIA plugin automatically. That duplicate later restarted during scale-down. Use one plugin owner. If testing with eksctl and the releases root, pass `--install-nvidia-plugin=false`. The [Terraform procedure](terraform.md) does not invoke eksctl.
 
 The CPU model does not use CUDA. The GPU test verifies scheduling and computation. Scaling the node group down tests loss of capacity, without simulating an AWS interruption notice.
+
+## SentinelOps EKS verification
+
+On 31 December 2026 Terraform provisioned the full SentinelOps environment in `us-west-2` across `infra/cluster`, `infra/delivery` and `infra/gitops`. GitHub Actions [run 52929544972](https://github.com/ragul28/aiops-kube-stack/actions/runs/52929544972) built the multi-stage Next.js console and FastAPI container at `9ae0711`, published `sha256:1d4035f207118aec82c9a56682330ec2acd2dc57a42a38abd9a2b8c6115a757c` to ECR via branch-scoped OIDC, and promoted commit `2af2afb`.
+
+| Check | Observed result |
+| --- | --- |
+| Terraform roots | `infra/cluster`, `infra/delivery`, `infra/gitops` applied cleanly; 12 Terraform tests passed across all four roots |
+| EKS compute | On-Demand CPU worker and Spot `g6e.xlarge` (L40S) GPU worker ready in `us-west-2` |
+| Flux GitOps | `GitRepository/sentinel` and `Kustomization/sentinel` Ready on `main@sha1:2af2afb` |
+| Nemotron GPU serving | `deployment/nemotron` ready on Spot `g6e.xlarge` serving `NVIDIA-Nemotron-3.5-Lightning-30B-A3B-NVFP4` with native tool calls |
+| Five-scenario smoke test | `python3 scripts/test-sentinel.py --url http://127.0.0.1:8787` passed for `batch`, `api`, `latency`, `infra` and `cost` with zero errors |
+| S3 Vectors and grounding | All five scenarios retrieved their matching runbook at rank 1 (cosine similarity `0.856`–`0.907`) and passed evidence/citation grounding checks |
+| Wasmtime and storage | All five reports executed `analyze_series` in isolated WebAssembly, persisted history in DynamoDB, and matched their S3 `reports/{id}.json` archives |
+| Private Next.js console | Verified at `http://127.0.0.1:8787/` with zero console errors and zero failed requests across Investigations, History and Runbooks views |
