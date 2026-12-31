@@ -16,18 +16,18 @@ import { formatScore } from '../lib/format';
 
 const STARTER_PROMPTS = [
   {
-    label: 'Longest sustained breach (gVisor)',
+    label: 'Longest sustained breach (Sandbox)',
     text: 'How long was the longest consecutive threshold breach window, and what indices did it span?',
     forceSandbox: false,
   },
   {
-    label: 'Event category counts (gVisor)',
-    text: 'Break down the event counts by approved log category using the gVisor sandbox.',
+    label: 'Event category counts (Sandbox)',
+    text: 'Break down the event counts by approved log category using the sandbox.',
     forceSandbox: false,
   },
   {
-    label: 'Percentiles & sensitivity (gVisor)',
-    text: 'Compute p50, p90, p95, p99, standard deviation, and how many samples would breach at 90% of the threshold using the gVisor sandbox.',
+    label: 'Percentiles & sensitivity (Sandbox)',
+    text: 'Compute p50, p90, p95, p99, standard deviation, and how many samples would breach at 90% of the threshold using the sandbox.',
     forceSandbox: true,
   },
   {
@@ -127,11 +127,11 @@ export default function ChatView({
             <h1 className="chat-title">Agentic Exploration Assistant</h1>
             <span className={`chat-pill ${diagnosticsEnabled ? 'chat-pill--ready' : ''}`}>
               <ShieldCheck size={12} />
-              <span>{diagnosticsEnabled ? 'gVisor Sandbox Ready' : 'gVisor Sandbox Disabled'}</span>
+              <span>{diagnosticsEnabled ? 'Sandbox Ready' : 'Sandbox Disabled'}</span>
             </span>
           </div>
           <p className="chat-subtitle">
-            Explore telemetry, runbooks, and what-if metrics with Nemotron 3.5 Lightning. Quantitative and diagnostic questions automatically dispatch to a zero-network one-shot gVisor sandbox.
+            Explore telemetry, runbooks, and what-if metrics with Nemotron 3.5 Lightning. Quantitative and diagnostic questions automatically dispatch to an isolated zero-network sandbox.
           </p>
         </div>
 
@@ -152,17 +152,17 @@ export default function ChatView({
             </select>
           </label>
 
-          <label className="chat-toggle" title="Automatically run one-shot gVisor sandbox when the question requires calculations or diagnostics">
+          <label className="chat-toggle" title="Automatically run an isolated sandbox when the question requires calculations or diagnostics">
             <input
               type="checkbox"
               checked={allowSandbox}
               onChange={(e) => setAllowSandbox(e.target.checked)}
               disabled={sending}
             />
-            <span>Auto gVisor</span>
+            <span>Auto Sandbox</span>
           </label>
 
-          <label className="chat-toggle" title="Force every question to run an exploratory Python calculation inside gVisor">
+          <label className="chat-toggle" title="Force every question to run an exploratory Python calculation inside the sandbox">
             <input
               type="checkbox"
               checked={forceSandbox}
@@ -195,7 +195,7 @@ export default function ChatView({
             <Cpu size={22} className="text-accent" />
             <h2>Ask SentinelOps anything about your live or simulated telemetry</h2>
             <p className="text-muted">
-              Try a quantitative or diagnostic prompt below to watch Nemotron retrieve S3 Vectors runbooks and execute verified Python inside an isolated <code>4.19.0-gvisor</code> container.
+              Try a quantitative or diagnostic prompt below to watch Nemotron retrieve S3 Vectors runbooks and execute verified Python inside an isolated zero-network sandbox.
             </p>
             <div className="chat-starters">
               {STARTER_PROMPTS.map((item) => (
@@ -234,7 +234,7 @@ export default function ChatView({
                   <div className="chat-sandbox-head">
                     <span className="chat-sandbox-badge">
                       <ShieldCheck size={13} />
-                      <span>gVisor Sandbox · {msg.sandboxRun.kind}</span>
+                      <span>Isolated Sandbox · {msg.sandboxRun.kind}</span>
                     </span>
                     <span
                       className={`mono chat-sandbox-status ${
@@ -296,7 +296,7 @@ export default function ChatView({
         {sending ? (
           <div className="chat-msg chat-msg--assistant chat-msg--loading">
             <Loader2 size={14} className="spin text-accent" />
-            <span>Querying S3 Vectors RAG, evaluating gVisor sandbox harness, and synthesizing with Nemotron…</span>
+            <span>Querying S3 Vectors RAG, evaluating sandbox diagnostic, and synthesizing with Nemotron…</span>
           </div>
         ) : null}
         <div ref={endRef} />

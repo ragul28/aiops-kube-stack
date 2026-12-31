@@ -369,7 +369,7 @@ class Nemotron:
             {
                 "role": "system",
                 "content": (
-                    "You are a Python diagnostic code generator for a zero-network gVisor sandbox. "
+                    "You are a Python diagnostic code generator for an isolated zero-network sandbox. "
                     "Return ONLY a JSON object with keys `kind`, `source` (actual executable Python 3 code defining `def diagnose(snapshot):`), and `evidence_ids`. "
                     "Use only stdlib imports from json, math, statistics, collections, itertools. "
                     "Never use open, os, sys, subprocess, socket, eval, exec, or dunder attributes."
@@ -400,7 +400,7 @@ class Nemotron:
                 "role": "system",
                 "content": (
                     "You are SentinelOps AI Assistant, helping an authenticated SRE/operator explore telemetry, runbooks, "
-                    "and isolated gVisor sandbox computations. Ground every claim strictly in the supplied telemetry, runbooks, "
+                    "and isolated sandbox computations. Ground every claim strictly in the supplied telemetry, runbooks, "
                     "and verified/computed sandbox metrics. Distinguish verified measurements from hypotheses. Never claim automated mutations."
                 ),
             },
@@ -1120,7 +1120,7 @@ def create_app(settings=None, storage=None, model=None, telemetry=None, broker=N
                     overhead_ms=0,
                     cleanup_status="none",
                 ).to_dict()
-                steps.append({"label": "gVisor sandbox", "detail": "Skipped sandbox execution (feature disabled)."})
+                steps.append({"label": "Isolated sandbox", "detail": "Skipped sandbox execution (feature disabled)."})
             else:
                 try:
                     proposal = app.state.model.propose_diagnostic(intent, snapshot, question=msg)
@@ -1154,8 +1154,8 @@ def create_app(settings=None, storage=None, model=None, telemetry=None, broker=N
                             evidence_ids=tuple(verified.get("evidence_ids") or ()),
                         ).to_dict()
                         steps.append({
-                            "label": "gVisor sandbox",
-                            "detail": f"Executed {intent} in gVisor ({final_status}, {duration_ms}ms exec, {overhead_ms}ms overhead, cleanup={cleanup_status}).",
+                            "label": "Isolated sandbox",
+                            "detail": f"Executed {intent} in sandbox ({final_status}, {duration_ms}ms exec, {overhead_ms}ms overhead, cleanup={cleanup_status}).",
                         })
                     else:
                         mapped = b_status if b_status in ("rejected", "timed_out", "failed", "skipped") else "failed"
@@ -1175,7 +1175,7 @@ def create_app(settings=None, storage=None, model=None, telemetry=None, broker=N
                             overhead_ms=overhead_ms,
                             cleanup_status=cleanup_status,
                         ).to_dict()
-                        steps.append({"label": "gVisor sandbox", "detail": f"Sandbox {intent} ended with {mapped} ({reason_code})."})
+                        steps.append({"label": "Isolated sandbox", "detail": f"Sandbox {intent} ended with {mapped} ({reason_code})."})
                 except DiagnosticValidationError as exc:
                     sandbox_run = AuditRecord(
                         investigation_id=chat_inv_id,
@@ -1193,7 +1193,7 @@ def create_app(settings=None, storage=None, model=None, telemetry=None, broker=N
                         overhead_ms=0,
                         cleanup_status="none",
                     ).to_dict()
-                    steps.append({"label": "gVisor sandbox", "detail": f"Rejected sandbox proposal ({exc.reason_code})."})
+                    steps.append({"label": "Isolated sandbox", "detail": f"Rejected sandbox proposal ({exc.reason_code})."})
                 except Exception:
                     LOGGER.warning("Chat sandbox execution failed for %s", attempt_id)
                     sandbox_run = AuditRecord(
@@ -1212,7 +1212,7 @@ def create_app(settings=None, storage=None, model=None, telemetry=None, broker=N
                         overhead_ms=0,
                         cleanup_status="unknown",
                     ).to_dict()
-                    steps.append({"label": "gVisor sandbox", "detail": "Sandbox execution failed; continuing with baseline context."})
+                    steps.append({"label": "Isolated sandbox", "detail": "Sandbox execution failed; continuing with baseline context."})
 
         try:
             reply = app.state.model.answer_chat(
@@ -1227,7 +1227,7 @@ def create_app(settings=None, storage=None, model=None, telemetry=None, broker=N
             LOGGER.exception("Chat completion failed")
             raise HTTPException(503, "Nemotron chat inference is temporarily unavailable.") from None
 
-        steps.append({"label": "Nemotron synthesis", "detail": f"Answered using {len(citations)} RAG runbooks" + (" and gVisor sandbox output." if sandbox_run and sandbox_run.get("status") in ("verified", "computed") else ".")})
+        steps.append({"label": "Nemotron synthesis", "detail": f"Answered using {len(citations)} RAG runbooks" + (" and sandbox output." if sandbox_run and sandbox_run.get("status") in ("verified", "computed") else ".")})
         return {
             "reply": reply,
             "scenario_id": scenario["id"],

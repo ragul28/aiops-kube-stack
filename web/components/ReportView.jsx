@@ -264,7 +264,7 @@ export default function ReportView({
         </section>
       ) : null}
 
-      {/* Extended Isolated Diagnostic (gVisor Sandbox) */}
+      {/* Extended Isolated Diagnostic (Sandbox) */}
       {diagnostic ? (
         <section className="report-section" aria-label="Isolated diagnostic">
           <div className="report-section-head">
@@ -296,9 +296,9 @@ export default function ReportView({
               </span>
             </div>
             <div className="metric-cell">
-              <span className="metric-label">Cleanup &amp; Policy</span>
+              <span className="metric-label">Cleanup</span>
               <span className="mono metric-value">
-                {`${diagnostic.cleanup_status || 'none'} · ${diagnostic.policy_version || ''}`}
+                {diagnostic.cleanup_status || 'none'}
               </span>
             </div>
           </div>

@@ -562,20 +562,20 @@ export default function Dashboard() {
                       <div className="detail-cta">
                         <div className="detail-cta-row">
                           <select
-                            aria-label="Extended gVisor diagnostic"
+                            aria-label="Extended sandbox diagnostic"
                             className="btn btn-secondary"
                             value={diagnosticKind}
                             onChange={(e) => setDiagnosticKind(e.target.value)}
                             disabled={Boolean(startingScenarioId)}
                             title={
                               status?.diagnostics_enabled
-                                ? 'Optionally run Nemotron-proposed Python inside a one-shot gVisor sandbox'
-                                : 'Extended gVisor diagnostics are currently disabled on the server (requests record skipped)'
+                                ? 'Optionally run Nemotron-proposed Python inside a one-shot isolated sandbox'
+                                : 'Extended sandbox diagnostics are currently disabled on the server (requests record skipped)'
                             }
                           >
                             <option value="">Baseline only</option>
-                            <option value="sustained_breach">gVisor: Sustained breach</option>
-                            <option value="event_counts">gVisor: Event counts</option>
+                            <option value="sustained_breach">Sandbox: Sustained breach</option>
+                            <option value="event_counts">Sandbox: Event counts</option>
                           </select>
                           {sourceMode === 'live' ? (
                             <button
