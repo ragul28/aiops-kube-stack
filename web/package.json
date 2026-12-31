@@ -1,0 +1,14 @@
+{
+  "name": "sentinelops-console",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {"build": "next build --webpack", "dev": "next dev"},
+  "dependencies": {
+    "@fontsource-variable/geist": "6.0.2",
+    "@fontsource-variable/geist-mono": "6.0.2",
+    "lucide-react": "1.98.0",
+    "next": "16.5.3",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  }
+}

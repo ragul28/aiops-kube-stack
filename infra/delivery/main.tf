@@ -1,6 +1,13 @@
 variable "account" { type = string }
 variable "region" { type = string }
 variable "name" { type = string }
+variable "subject_prefix" {
+  type = string
+  validation {
+    condition     = can(regex("^repo:[A-Za-z0-9_.-]+(@[0-9]+)?/[A-Za-z0-9_.-]+(@[0-9]+)?$", var.subject_prefix))
+    error_message = "Use the exact GitHub OIDC subject prefix."
+  }
+}
 variable "repository" {
   type    = string
   default = "ragul28/aiops-kube-stack"
@@ -32,6 +39,12 @@ resource "aws_iam_openid_connect_provider" "github" {
 
 resource "aws_iam_role" "publish" {
   name_prefix = "sentinel-publish-"
+  lifecycle {
+    precondition {
+      condition     = replace(var.subject_prefix, "/@[0-9]+/", "") == "repo:${var.repository}"
+      error_message = "The GitHub subject must match the configured repository."
+    }
+  }
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
     Statement = [{
@@ -40,7 +53,7 @@ resource "aws_iam_role" "publish" {
       Action    = "sts:AssumeRoleWithWebIdentity"
       Condition = { StringEquals = {
         "token.actions.githubusercontent.com:aud" = "sts.amazonaws.com"
-        "token.actions.githubusercontent.com:sub" = "repo:${var.repository}:ref:refs/heads/main"
+        "token.actions.githubusercontent.com:sub" = "${var.subject_prefix}:ref:refs/heads/main"
       } }
     }]
   })

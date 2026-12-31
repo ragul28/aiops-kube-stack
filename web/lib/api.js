@@ -1,0 +1,110 @@
+export class ApiError extends Error {
+  constructor(message, status = 0, payload = null) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+    this.payload = payload;
+  }
+}
+
+async function requestJson(path, options = {}) {
+  const { signal, method = 'GET', body } = options;
+  const headers = {
+    Accept: 'application/json',
+  };
+
+  const fetchOptions = {
+    method,
+    headers,
+    cache: 'no-store',
+    signal,
+  };
+
+  if (body !== undefined) {
+    headers['Content-Type'] = 'application/json';
+    fetchOptions.body = JSON.stringify(body);
+  }
+
+  let response;
+  try {
+    response = await fetch(path, fetchOptions);
+  } catch (err) {
+    if (err?.name === 'AbortError') {
+      throw err;
+    }
+    throw new ApiError('Unable to reach the SentinelOps API. Check that the backend service is running.', 0);
+  }
+
+  const text = await response.text();
+  let data = null;
+  if (text) {
+    try {
+      data = JSON.parse(text);
+    } catch {
+      data = null;
+    }
+  }
+
+  if (!response.ok) {
+    const serverMessage =
+      (data && typeof data === 'object' && (data.error || data.message || data.detail)) ||
+      (text && text.length < 200 ? text : null);
+    const message = serverMessage
+      ? `${serverMessage} (HTTP ${response.status})`
+      : `Request to ${path} failed with HTTP ${response.status}`;
+    throw new ApiError(message, response.status, data);
+  }
+
+  return data;
+}
+
+export async function fetchStatus(signal) {
+  const data = await requestJson('/api/status', { signal });
+  if (!data || typeof data !== 'object') {
+    throw new ApiError('Received malformed status response.');
+  }
+  return {
+    model: typeof data.model === 'string' ? data.model : '',
+    ready: Boolean(data.ready),
+    region: typeof data.region === 'string' ? data.region : '',
+  };
+}
+
+export async function fetchScenarios(signal) {
+  const data = await requestJson('/api/scenarios', { signal });
+  if (!Array.isArray(data)) {
+    throw new ApiError('Received malformed scenarios response.');
+  }
+  return data;
+}
+
+export async function fetchInvestigations(signal) {
+  const data = await requestJson('/api/investigations', { signal });
+  if (!Array.isArray(data)) {
+    throw new ApiError('Received malformed investigations response.');
+  }
+  return data;
+}
+
+export async function fetchInvestigation(id, signal) {
+  if (!id) {
+    throw new ApiError('Investigation ID is required.');
+  }
+  const data = await requestJson(`/api/investigations/${encodeURIComponent(id)}`, { signal });
+  if (!data || typeof data !== 'object') {
+    throw new ApiError('Received malformed investigation report.');
+  }
+  return data;
+}
+
+export async function createInvestigation(scenarioId, signal) {
+  const data = await requestJson('/api/investigations', {
+    method: 'POST',
+    body: { scenario: scenarioId },
+    signal,
+  });
+  if (!data || typeof data.id !== 'string' || !data.id) {
+    throw new ApiError('API did not return a valid investigation ID.');
+  }
+  return data;
+}

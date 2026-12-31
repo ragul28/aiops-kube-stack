@@ -12,3 +12,6 @@ sandbox-regions.jsonl
 *.tfvars.json
 *.tfplan
 crash*.log
+web/node_modules/
+web/.next/
+web/out/

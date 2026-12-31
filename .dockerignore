@@ -6,3 +6,8 @@
 !sentinel/**
 sentinel/**/__pycache__/
 sentinel/**/*.pyc
+!web/
+!web/**
+web/.next/
+web/node_modules/
+web/out/

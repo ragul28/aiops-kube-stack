@@ -2,7 +2,7 @@ name: SentinelOps
 on:
   push:
     branches: [main]
-    paths: ['sentinel/**', 'gitops/**', 'infra/**', '.github/workflows/sentinel.yml', '.dockerignore']
+    paths: ['web/**', 'sentinel/**', 'gitops/**', 'infra/**', '.github/workflows/sentinel.yml', '.dockerignore']
   pull_request:
   workflow_dispatch:
 permissions:
@@ -25,6 +25,7 @@ jobs:
           helm lint infra/gitops/bootstrap
           docker build -f sentinel/Dockerfile -t sentinel:verified .
           docker run --rm --entrypoint python sentinel:verified -c "import sentinel.server"
+          docker run --rm --entrypoint python sentinel:verified -c "from sentinel.server import STATIC; assert (STATIC/'index.html').is_file() and (STATIC/'_next/static').is_dir()"
           docker save sentinel:verified -o "$RUNNER_TEMP/sentinel.tar"
       - if: github.event_name != 'pull_request'
         uses: actions/upload-artifact@v4

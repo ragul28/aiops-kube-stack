@@ -26,7 +26,7 @@ from sentinel.scenarios import EVIDENCE, RUNBOOKS, SCENARIOS
 from sentinel.tools import analyze
 
 LOGGER = logging.getLogger(__name__)
-STATIC = Path(__file__).with_name("static")
+STATIC = Path(os.getenv("CONSOLE_PATH", Path(__file__).with_name("static")))
 SCENARIOS_BY_ID = {scenario["id"]: scenario for scenario in SCENARIOS}
 EMBEDDING_MODEL = "BAAI/bge-small-en-v1.5"
 DIMENSIONS = 384
@@ -452,7 +452,7 @@ def create_app(settings=None, storage=None, model=None):
             state.model.close()
 
     app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
-    app.mount("/static", StaticFiles(directory=STATIC), name="static")
+    app.mount("/_next", StaticFiles(directory=STATIC / "_next", check_dir=False), name="assets")
 
     @app.get("/")
     def dashboard():

@@ -17,6 +17,13 @@ if [[ "$(aws sts get-caller-identity --query Account --output text)" != "$EXPECT
   return 1
 fi
 
+sentinel_delivery_identity() {
+  local prefix
+  prefix=$(gh api 'repos/{owner}/{repo}/actions/oidc/customization/sub' --jq .sub_claim_prefix) || return 1
+  [[ "$prefix" == repo:* ]] || { echo 'Inspect GitHub OIDC subject configuration' >&2; return 1; }
+  export TF_VAR_subject_prefix="$prefix"
+}
+
 sentinel_init() {
   local root
   for root in cluster delivery gitops; do

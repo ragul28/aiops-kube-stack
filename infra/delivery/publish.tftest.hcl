@@ -4,6 +4,7 @@ mock_provider "aws" {
   }
 }
 variables {
+  subject_prefix    = "repo:ragul28@1/aiops-kube-stack@2"
   account           = "123456789012"
   region            = "us-west-2"
   name              = "sentinelops"
@@ -12,7 +13,7 @@ variables {
 run "publisher" {
   command = plan
   assert {
-    condition     = jsondecode(aws_iam_role.publish.assume_role_policy).Statement[0].Condition.StringEquals["token.actions.githubusercontent.com:sub"] == "repo:ragul28/aiops-kube-stack:ref:refs/heads/main"
+    condition     = jsondecode(aws_iam_role.publish.assume_role_policy).Statement[0].Condition.StringEquals["token.actions.githubusercontent.com:sub"] == "repo:ragul28@1/aiops-kube-stack@2:ref:refs/heads/main"
     error_message = "Only the main branch can assume this role."
   }
   assert {
