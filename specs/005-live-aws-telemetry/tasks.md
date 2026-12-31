@@ -1,4 +1,4 @@
-- [ ] Extend `infra/cluster/storage.tf` with read-only telemetry IAM permissions, add Terraform test assertions, and apply to the live cluster.
-- [ ] Implement `sentinel/live_aws.py`, wire `mode=live` into `sentinel/server.py`, add live EKS/AWS runbooks, and verify unit tests for both simulation and live flows.
-- [ ] Add Simulation / Live AWS toggle, refresh control, and source indicators to `web/`, rebuild, and visually verify.
-- [ ] Push to `main`, verify CI/ECR promotion and Flux rollout, and run end-to-end live verification for both Simulation and Live AWS scenarios on EKS.
+- [x] Extend `infra/cluster/storage.tf` with read-only telemetry IAM permissions, add Terraform test assertions, and apply to the live cluster.
+- [x] Implement `sentinel/live_aws.py`, wire `mode=live` into `sentinel/server.py`, add live EKS/AWS runbooks, and verify unit tests for both simulation and live flows.
+- [x] Add Simulation / Live AWS toggle, refresh control, and source indicators to `web/`, rebuild, and visually verify.
+- [x] Push to `main`, verify CI/ECR promotion and Flux rollout, and run end-to-end live verification for both Simulation and Live AWS scenarios on EKS.

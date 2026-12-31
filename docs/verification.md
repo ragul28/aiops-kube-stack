@@ -32,3 +32,14 @@ On 31 December 2026 Terraform provisioned the full SentinelOps environment in `u
 | S3 Vectors and grounding | All five scenarios retrieved their matching runbook at rank 1 (cosine similarity `0.856`–`0.907`) and passed evidence/citation grounding checks |
 | Wasmtime and storage | All five reports executed `analyze_series` in isolated WebAssembly, persisted history in DynamoDB, and matched their S3 `reports/{id}.json` archives |
 | Private Next.js console | Verified at `http://127.0.0.1:8787/` with zero console errors and zero failed requests across Investigations, History and Runbooks views |
+
+### Live AWS telemetry mode verification (`863de5f`)
+
+GitHub Actions [run 52932963837](https://github.com/ragul28/aiops-kube-stack/actions/runs/52932963837) published digest `sha256:992ff272247f1c4f40c27fa8771df4aabf8a86b22ce23f33c1e594fdf78d40a5` and Flux rolled out `863de5f` after Terraform added the read-only `sentinel-telemetry-readonly` IAM policy.
+
+| Check | Observed result |
+| --- | --- |
+| Live AWS discovery | `GET /api/scenarios?mode=live` returned `live-gpu-ingress`, `live-gpu-cpu`, `live-cpu-node` and `live-dynamodb` directly from the EKS pod identity |
+| Live GPU investigation | `live-gpu-ingress` (`887003b9-de40-455f-bd0f-e17105a62ea6`) analyzed real CloudWatch `NetworkIn` (peak `17239.52 MB/min`, 3 breaches) in Wasmtime, cited `live-gpu` (`0.861`), and archived grounded evidence to S3 |
+| Live DynamoDB investigation | `live-dynamodb` (`f6408384-41bc-4e29-93dc-1fd36796834e`) analyzed real CloudWatch `ConsumedReadCapacityUnits` (peak `26.0 RCU`, 2 breaches) in Wasmtime, cited `live-eks-storage` (`0.845`), and archived grounded evidence to S3 |
+| Regression smoke test | `python3 scripts/test-sentinel.py --url http://127.0.0.1:8787 --scenario latency` passed after the dual-mode rollout |
