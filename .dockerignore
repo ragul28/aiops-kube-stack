@@ -8,3 +8,5 @@ sentinel/**/*.pyc
 web/.next/
 web/node_modules/
 web/out/
+!sandbox-runner/
+!sandbox-runner/launcher.py
