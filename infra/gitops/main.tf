@@ -35,7 +35,7 @@ resource "helm_release" "nvidia" {
   version    = "0.20.2"
   atomic     = true
   values = [yamlencode({
-    nodeSelector = { "node.kubernetes.io/instance-type" = "g6e.xlarge" }
+    nodeSelector = { workload = "gpu" }
     affinity     = null
   })]
 }

@@ -32,9 +32,9 @@ resource "aws_eks_node_group" "secure" {
     version = each.value.latest_version
   }
   scaling_config {
-    min_size     = 1
+    min_size     = each.key == "gpu" ? (var.karpenter_enabled ? 0 : 1) : 1
     desired_size = 1
-    max_size     = each.key == "gpu" ? 2 : 3
+    max_size     = each.key == "gpu" ? (var.karpenter_enabled ? 1 : 2) : (var.karpenter_enabled ? 2 : 3)
   }
   dynamic "taint" {
     for_each = each.key == "gpu" ? [1] : []

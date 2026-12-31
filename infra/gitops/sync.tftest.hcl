@@ -1,7 +1,9 @@
 mock_provider "helm" {}
 variables {
-  context    = "arn:aws:eks:us-west-2:123456789012:cluster/sentinelops"
-  kubeconfig = "/tmp/example"
+  context                      = "arn:aws:eks:us-west-2:123456789012:cluster/sentinelops"
+  kubeconfig                   = "/tmp/example"
+  karpenter_interruption_queue = "sentinelops-karpenter-interruption"
+  karpenter_instance_profile   = "sentinelops-karpenter-node-demo"
   settings = {
     registry      = "123456789012.dkr.ecr.us-west-2.amazonaws.com/sentinelops"
     region        = "us-west-2"

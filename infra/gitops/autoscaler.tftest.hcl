@@ -16,6 +16,11 @@ variables {
 run "scaling_releases" {
   command = plan
 
+  variables {
+    karpenter_enabled   = false
+    autoscaling_enabled = true
+  }
+
   assert {
     condition = (
       yamldecode(helm_release.autoscaler[0].values[0]).autoDiscovery.clusterName == "sentinelops" &&
@@ -38,7 +43,10 @@ run "scaling_releases" {
 run "pod_scaling_only" {
   command = plan
 
-  variables { autoscaling_enabled = false }
+  variables {
+    karpenter_enabled   = false
+    autoscaling_enabled = false
+  }
 
   assert {
     condition     = length(helm_release.autoscaler) == 0 && helm_release.metrics_server.name == "metrics-server"

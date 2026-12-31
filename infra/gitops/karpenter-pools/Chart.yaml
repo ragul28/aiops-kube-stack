@@ -1,0 +1,5 @@
+apiVersion: v2
+name: karpenter-pools
+description: Karpenter EC2NodeClasses and weighted Spot/On-Demand GPU and CPU NodePools for SentinelOps
+type: application
+version: 0.1.0

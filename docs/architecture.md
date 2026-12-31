@@ -28,17 +28,18 @@ flowchart TB
                     Flux["Flux v2 Controllers\nGitRepository + Kustomization"]
                 end
 
-                subgraph CPUNode["1–3 On-Demand CPU Nodes (t3.large)"]
-                    API["sentinel Deployment (FastAPI + Next.js static export)\nEKS Pod Identity (sentinelops-sentinel-*)"]
+                subgraph CPUNode["On-Demand cpu-secure (t3.large) + Karpenter cpu-workloads (Spot/OD)"]
+                    API["sentinel Deployment (2–6 HPA · 0-CVE Wolfi FastAPI + Next.js)\nReviewer Basic Auth · EKS Pod Identity"]
+                    Karp["Karpenter v1.16 Controller\nSQS + EventBridge Spot Interruption Handler"]
                     BGE["FastEmbed BAAI/bge-small-en-v1.5\n(Offline 384-dim embeddings)"]
                     WASM["Wasmtime Isolated Sandbox\nFresh instance, 64 KiB cap, fuel limit, 0 imports"]
                     API --> BGE
                     API --> WASM
                 end
 
-                subgraph GPUNode["1–2 Spot GPU Nodes (g6e.xlarge, NVIDIA L40S 48 GB)"]
-                    DevicePlugin["NVIDIA Device Plugin"]
-                    VLLM["nemotron Deployment (vLLM v0.27.1)\nNemotron-3.5-Lightning-30B-A3B-NVFP4"]
+                subgraph GPUNode["Karpenter gpu-spot (w=100) + gpu-ondemand (w=10) · 1–2 × L40S 48 GB"]
+                    DevicePlugin["NVIDIA Device Plugin (workload=gpu)"]
+                    VLLM["nemotron Deployment (1–2 HPA · vLLM v0.27.1)\nNemotron-3.5-Lightning-30B-A3B-NVFP4\nCUDA Graphs + max-seqs=32 + async (805–1,920 tok/s)"]
                 end
 
                 API <-->|Private ClusterIP\nhttp://nemotron:8000/v1| VLLM
@@ -49,13 +50,15 @@ flowchart TB
 
         S3Vec["Amazon S3 Vectors\nsentinelops-*-vectors / runbooks\n(384-dim cosine index)"]
         S3Rep["Amazon S3 Bucket\nsentinelops-*-reports\n(reports/{id}.json, AES256, private)"]
-        DDB["Amazon DynamoDB\nsentinelops-investigations\n(PAY_PER_REQUEST)"]
-        CW["AWS CloudWatch + EC2 + EKS + DynamoDB\n(Read-only live sandbox telemetry)"]
+        DDB["Amazon DynamoDB\nsentinelops-investigations\n(PAY_PER_REQUEST, PITR, History+Queue GSIs, 60s leases)"]
+        SQS["Amazon SQS + EventBridge\nsentinelops-karpenter-interruption\n(Encrypted Spot interruption queue)"]
+        CW["AWS CloudWatch + EC2 + EKS + DynamoDB + CloudTrail\n(Read-only live sandbox telemetry)"]
 
         API -->|PutVectors / QueryVectors| S3Vec
         API -->|PutObject evidence archive| S3Rep
         API -->|PutItem / GetItem / UpdateItem / Query| DDB
-        API -->|GetMetricData / Describe*| CW
+        API -->|GetMetricData / Describe* / LookupEvents| CW
+        Karp -->|ReceiveMessage / DeleteMessage| SQS
     end
 
     Review -->|Private EKS tunnel| API
@@ -104,11 +107,13 @@ sequenceDiagram
 
 | Boundary | Enforcement |
 | --- | --- |
-| Network exposure | No public ALB/NLB or Ingress; private `ClusterIP` services accessed only via loopback `127.0.0.1:8787` port-forward and CIDR-restricted EKS API endpoint |
+| Network exposure & auth | No public ALB/NLB or Ingress; private `ClusterIP` accessed only via loopback `127.0.0.1:8787` port-forward, CIDR-restricted EKS API endpoint, and Reviewer HTTP Basic Auth (`scripts/reviewer.sh`) |
+| Container & node hardening | Multi-stage **Chainguard Wolfi** runtime (`0` ECR scan findings across all severities), non-root `65532`, read-only rootfs, IMDSv2 enforced (`hopLimit=1`), and encrypted `gp3` EBS volumes on all CPU/GPU nodes |
+| Durable queue & failover | DynamoDB `investigation-history` + `investigation-queue` GSIs with PITR, conditional `60s` leases (`15s` heartbeat), stale-worker fencing, and Karpenter SQS Spot interruption handling |
 | Agent tool execution | Wasmtime runs a fresh linear-memory instance (`64 KiB`, fuel-capped) per call with zero host imports, no WASI, no filesystem, no network, and no AWS credentials |
-| Cloud permissions | EKS Pod Identity scopes writes strictly to `s3vectors` index, `reports/*` prefix in S3, and `sentinelops-investigations` in DynamoDB; live telemetry uses read-only `GetMetricData` and `Describe*` calls only |
+| Cloud permissions | EKS Pod Identity scopes writes strictly to `s3vectors` index, `reports/*` prefix in S3, and `sentinelops-investigations` in DynamoDB; live telemetry uses read-only calls with strict redaction of account IDs, secrets, and operator IPs |
 | Hallucination guard | Every model report must return valid JSON referencing only supplied `evidence_ids` and retrieved `citation_ids`; invalid references fail the investigation without archiving |
-| CI/CD supply chain | GitHub Actions authenticates via branch-scoped OIDC (`main` + immutable repo ID prefix), pushes immutable ECR digests, and Flux reconciles pinned digests from Git |
+| CI/CD & state supply chain | GitHub Actions authenticates via branch-scoped OIDC (`main` + immutable repo ID prefix), pushes immutable ECR digests, Flux reconciles pinned digests, and Terraform uses versioned encrypted S3 remote state with native lockfiles |
 
 ## Next.js Console UI Design
 

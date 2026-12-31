@@ -1,11 +1,11 @@
 variable "autoscaling_enabled" {
-  description = "Deploy Cluster Autoscaler for Sentinel's EKS node groups."
+  description = "Deploy legacy Cluster Autoscaler for Sentinel's EKS node groups (mutually exclusive with Karpenter)."
   type        = bool
-  default     = true
+  default     = false
 }
 
 resource "helm_release" "autoscaler" {
-  count      = var.autoscaling_enabled ? 1 : 0
+  count      = var.autoscaling_enabled && !var.karpenter_enabled ? 1 : 0
   name       = "cluster-autoscaler"
   namespace  = "kube-system"
   repository = "https://kubernetes.github.io/autoscaler"

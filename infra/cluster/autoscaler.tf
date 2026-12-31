@@ -1,11 +1,11 @@
 variable "autoscaling_enabled" {
-  description = "Allow Sentinel's Cluster Autoscaler to manage EKS node capacity."
+  description = "Allow Sentinel's legacy Cluster Autoscaler to manage EKS node capacity (mutually exclusive with Karpenter)."
   type        = bool
-  default     = true
+  default     = false
 }
 
 resource "aws_iam_role" "autoscaler" {
-  count       = var.sentinel && var.autoscaling_enabled ? 1 : 0
+  count       = var.sentinel && var.autoscaling_enabled && !var.karpenter_enabled ? 1 : 0
   name_prefix = "${substr(var.name, 0, 26)}-autoscaler-"
   assume_role_policy = jsonencode({
     Version = "2012-10-17"

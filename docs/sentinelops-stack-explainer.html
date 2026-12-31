@@ -477,13 +477,13 @@
       <div class="kpi-grid">
         <div class="kpi">
           <span class="kpi-label">Sovereign GPU Inference</span>
-          <span class="kpi-val mono">Nemotron 3.5</span>
-          <span class="kpi-sub">30B-A3B NVFP4 · vLLM on Spot g6e.xlarge (L40S 48 GB)</span>
+          <span class="kpi-val mono">805–1,920 tok/s</span>
+          <span class="kpi-sub">Nemotron 3.5 NVFP4 · CUDA Graphs · 1–2× Spot L40S (Karpenter)</span>
         </div>
         <div class="kpi">
-          <span class="kpi-label">Agent Tool Isolation</span>
-          <span class="kpi-val mono">Wasmtime 64 KiB</span>
-          <span class="kpi-sub">0 host imports · 0 WASI · 1M fuel cap · fresh per call</span>
+          <span class="kpi-label">Hardened Zero-CVE Stack</span>
+          <span class="kpi-val mono" style="color: var(--green);">0 ECR CVEs · 8/8</span>
+          <span class="kpi-sub">Chainguard Wolfi · Encrypted gp3 · Reviewer Auth · 64 KiB WASM</span>
         </div>
         <div class="kpi">
           <span class="kpi-label">RAG Vector Knowledge</span>
@@ -491,9 +491,9 @@
           <span class="kpi-sub">Offline BGE 384-dim cosine · 8 runbooks · strict ID guard</span>
         </div>
         <div class="kpi">
-          <span class="kpi-label">Live Sandbox Economics</span>
-          <span class="kpi-val mono" style="color: var(--green);">$1.57/hr</span>
-          <span class="kpi-sub">39.3% Spot GPU savings · 100% Terraform + Flux GitOps</span>
+          <span class="kpi-label">Autoscaling &amp; Resilience</span>
+          <span class="kpi-val mono">Karpenter v1.16</span>
+          <span class="kpi-sub">Weighted Spot/OD · SQS interruption · 60s DynamoDB leases</span>
         </div>
       </div>
     </section>
@@ -560,17 +560,17 @@
 
               <g class="node-group" data-node="api" tabindex="0">
                 <rect class="node-rect" x="30" y="164" width="356" height="100"/>
-                <text class="node-title" x="44" y="187">FastAPI Orchestrator + Next.js 16 Console</text>
-                <text class="node-sub" x="44" y="206">CPU Node (On-Demand t3.large · :8080)</text>
-                <text class="node-sub" x="44" y="224">FastEmbed BGE (offline 384d) · Cloud OS APIs</text>
-                <text class="node-sub" x="44" y="242">Pod Identity (IMDS off) · Read-only K8s log RBAC</text>
+                <text class="node-title" x="44" y="187">FastAPI + Next.js 16 (0-CVE Wolfi · 2–6 HPA)</text>
+                <text class="node-sub" x="44" y="206">cpu-secure + Karpenter cpu-workloads (:8080)</text>
+                <text class="node-sub" x="44" y="224">Reviewer Auth · Offline BGE 384d · Cloud OS</text>
+                <text class="node-sub" x="44" y="242">Pod Identity (IMDS off) · DynamoDB 60s leases</text>
               </g>
 
               <g class="node-group" data-node="flux" tabindex="0">
                 <rect class="node-rect" x="480" y="164" width="250" height="76"/>
-                <text class="node-title" x="494" y="187">Flux v2 GitOps Controllers</text>
-                <text class="node-sub" x="494" y="206">Namespace: flux-system</text>
-                <text class="node-sub" x="494" y="224">Reconciles gitops/sentinel</text>
+                <text class="node-title" x="494" y="187">Flux v2 + Karpenter v1.16</text>
+                <text class="node-sub" x="494" y="206">GitOps reconcile + SQS Spot</text>
+                <text class="node-sub" x="494" y="224">Weighted Spot/OD NodePools</text>
               </g>
 
               <g class="node-group active" data-node="wasm" tabindex="0">
@@ -582,9 +582,9 @@
 
               <g class="node-group" data-node="gpu" tabindex="0">
                 <rect class="node-rect" x="424" y="290" width="306" height="74"/>
-                <text class="node-title" x="438" y="313">Nemotron 3.5 Lightning (vLLM v0.27.1)</text>
-                <text class="node-sub" x="438" y="331">Spot g6e.xlarge (L40S 48 GB) · :8000</text>
-                <text class="node-sub" x="438" y="349">30B-A3B NVFP4 · native tool calling</text>
+                <text class="node-title" x="438" y="313">Nemotron 3.5 (vLLM · 1–2 HPA · 805–1,920 tok/s)</text>
+                <text class="node-sub" x="438" y="331">Karpenter gpu-spot (w=100) / gpu-od (w=10)</text>
+                <text class="node-sub" x="438" y="349">CUDA Graphs · max-seqs=32 · async scheduling</text>
               </g>
 
               <g class="node-group" data-node="rag" tabindex="0">
@@ -816,8 +816,8 @@
               <tr>
                 <td><strong>Security &amp; Compliance</strong></td>
                 <td class="mono">Security &amp; Audit</td>
-                <td>8 automated live controls mapped to CIS AWS, CIS EKS, SOC2, SLSA, OWASP LLM</td>
-                <td>Verify worker volume encryption and ECR scanning. Review image findings separately.</td>
+                <td>8 automated live controls mapped to CIS AWS, CIS EKS, SOC2, SLSA, OWASP LLM + AWS ECR scan</td>
+                <td><strong>8/8 PASS (100%), 0 WARN, 0 FAIL</strong>; encrypted gp3 EBS, IMDSv2, Reviewer Basic Auth, 0-CVE Chainguard Wolfi image</td>
               </tr>
               <tr>
                 <td><strong>Audit &amp; Forensics</strong></td>
@@ -837,7 +837,7 @@
         <div>
           <h2>Observed Live EKS Proof &amp; Terraform IaC Ownership</h2>
         </div>
-        <span class="pill green">Verified on us-west-2 (Account 605441705916)</span>
+        <span class="pill green">Verified Live on Amazon EKS 1.36 (us-west-2)</span>
       </div>
       <div class="card-body">
         <div class="two-col">
@@ -845,10 +845,11 @@
             <table>
               <thead><tr><th>Live Verification</th><th>Observed Result</th></tr></thead>
               <tbody>
-                <tr><td><strong>5 Simulation Scenarios</strong></td><td>All 5 passed <code class="mono">scripts/test-sentinel.py</code> with native tool calls, exact Wasmtime math, rank-1 citations, and verified S3 archives.</td></tr>
-                <tr><td><strong>Live Load Drill Incident</strong></td><td>240 concurrent scans spiked real DynamoDB CloudWatch to <strong>3,360 RCU</strong>; Nemotron diagnosed the history-scan burst in 14s.</td></tr>
-                <tr><td><strong>Live GPU Download Burst</strong></td><td>CloudWatch <code class="mono">NetworkIn</code> captured the real <strong>17,239.5 MB/min</strong> Nemotron NVFP4 shard download on Spot <code class="mono">i-0d4c7f489966615b7</code>.</td></tr>
-                <tr><td><strong>Live Security &amp; Logs</strong></td><td>Historical baseline before hardening was 6/8 controls PASS, 2 WARN (EBS encryption, ECR scan), 0 FAIL; 33 live pod log lines + 20 K8s events + 40 CloudTrail events.</td></tr>
+                <tr><td><strong>GPU Optimization (1× L40S)</strong></td><td>CUDA Graphs (<code class="mono">PIECEWISE</code>) + <code class="mono">--max-num-seqs 32</code> + <code class="mono">--async-scheduling</code> boosted 8-stream throughput <strong>10.7× (39.5 &rarr; 421.3 tok/s)</strong> and reached <strong>805.0 tok/s</strong> at 16 streams (<code class="mono">1.03s</code> TTFT).</td></tr>
+                <tr><td><strong>2-GPU Scale-Out &amp; Benchmark</strong></td><td>Calibrated <code class="mono">hpa/nemotron</code> (<code class="mono">30%</code> CPU) scaled <code class="mono">1 &rarr; 2</code> Spot L40S GPUs, achieving <strong>1,920.6 tok/s aggregate</strong> (<code class="mono">60.0 tok/s/req</code>, <code class="mono">0.34s</code> TTFT, <code class="mono">3.00s</code> wall at 32 streams).</td></tr>
+                <tr><td><strong>Controlled Spot GPU Drain</strong></td><td>Cordoned &amp; drained live Spot GPU in <code class="mono">7s</code> mid-flight: <strong>5/5 investigations completed (4.1–7.6s)</strong>, <strong>15/15 API uptime probes OK (0 errors)</strong>, clean return to 1 GPU.</td></tr>
+                <tr><td><strong>API HPA &amp; Karpenter v1.16</strong></td><td>API HPA scaled <code class="mono">2 &rarr; 6</code> pods (<code class="mono">329%/70%</code> CPU); Karpenter v1.16 live with weighted <code class="mono">gpu-spot</code> (100), <code class="mono">gpu-ondemand</code> (10), <code class="mono">cpu-workloads</code> (50), and SQS Spot interruption queue.</td></tr>
+                <tr><td><strong>Security &amp; 0-CVE Wolfi Scan</strong></td><td><strong>8/8 PASS (100%)</strong> live security controls; Chainguard Wolfi image scanned in AWS ECR with <strong>0 findings (0 CRITICAL/HIGH/MED/LOW)</strong>; 5-scenario smoke test <code class="mono">74s &rarr; 36s</code>.</td></tr>
               </tbody>
             </table>
           </div>
@@ -856,10 +857,10 @@
             <table>
               <thead><tr><th>IaC / Delivery Owner</th><th>Managed Resources</th></tr></thead>
               <tbody>
-                <tr><td><strong>infra/cluster</strong></td><td>VPC, 3 subnets, EKS 1.36, On-Demand CPU + Spot g6e GPU pools, private ECR, S3 Vectors, S3 reports, DynamoDB, EKS Pod Identity + read-only telemetry policy</td></tr>
-                <tr><td><strong>infra/delivery</strong></td><td>GitHub OIDC provider &amp; branch-scoped ECR publisher IAM role (<code class="mono">main</code> + immutable repo ID prefix)</td></tr>
-                <tr><td><strong>infra/gitops</strong></td><td>NVIDIA device plugin, Flux v2 controllers, <code class="mono">sentinel</code> namespace, Flux reconciler role, read-only <code class="mono">sentinel-observe</code> log RBAC</td></tr>
-                <tr><td><strong>GitHub Actions + Flux</strong></td><td>Runs 28 SentinelOps tests, builds Next.js + FastAPI container, pushes <code class="mono">@sha256</code> to ECR, commits digest to <code class="mono">gitops/sentinel/api.yaml</code></td></tr>
+                <tr><td><strong>infra/cluster (S3 state)</strong></td><td>VPC, 3 subnets (<code class="mono">karpenter.sh/discovery</code>), EKS 1.36, encrypted <code class="mono">cpu-secure</code>, private ECR (scan-on-push), S3 Vectors, S3 reports, DynamoDB (PITR + 2 GSIs), Karpenter Pod Identity + SQS + 4 EventBridge rules</td></tr>
+                <tr><td><strong>infra/delivery (S3 state)</strong></td><td>GitHub OIDC provider &amp; branch-scoped ECR publisher IAM role (<code class="mono">main</code> + immutable repo ID prefix)</td></tr>
+                <tr><td><strong>infra/gitops (S3 state)</strong></td><td>NVIDIA device plugin (<code class="mono">workload=gpu</code>), Metrics Server, Karpenter v1.16 + <code class="mono">karpenter-pools</code> chart, Flux v2 controllers, <code class="mono">sentinel</code> namespace &amp; RBAC</td></tr>
+                <tr><td><strong>GitHub Actions + Flux</strong></td><td>Runs 41 SentinelOps tests + 15 Terraform mock tests, builds 0-CVE Wolfi image, pushes <code class="mono">@sha256</code> to ECR, promotes digest to <code class="mono">gitops/sentinel/api.yaml</code></td></tr>
               </tbody>
             </table>
           </div>
@@ -887,36 +888,36 @@
         ]
       },
       gitops: {
-        badge: 'Keyless Supply Chain',
+        badge: '0-CVE Wolfi Supply Chain',
         badgeClass: 'blue',
         title: 'GitHub Actions OIDC & Private ECR',
-        summary: 'On every push to main, GitHub Actions runs 28 Python/WASM tests, Helm lints, kustomize validation, and a multi-stage Docker build (Node 22 Next.js + Python 3.12 FastAPI + offline FastEmbed). It authenticates to AWS via branch-scoped OIDC (immutable repo ID subject prefix), pushes an immutable @sha256 digest to private ECR, and commits that digest to gitops/sentinel/api.yaml.',
+        summary: 'On every push to main, GitHub Actions runs 41 Python/WASM/redaction tests, Helm lints, kustomize validation, and a multi-stage Chainguard Wolfi Docker build (Node 22 Next.js + Wolfi Python 3.12 FastAPI + offline FastEmbed, scanning with 0 ECR CVEs). It authenticates via branch-scoped OIDC, pushes an immutable @sha256 digest to private ECR, and commits that digest to gitops/sentinel/api.yaml.',
         specs: [
           ['Workflow', '.github/workflows/sentinel.yml (verify -> publish -> promote)'],
-          ['Auth Model', 'GitHub OIDC -> IAM role scoped to main + single ECR repo (0 static keys)'],
-          ['Terraform Root', 'infra/delivery/main.tf + publish.tftest.hcl']
+          ['Runtime Hardening', 'Chainguard Wolfi (non-root 65532, 0 CRITICAL/HIGH/MED/LOW in ECR scan)'],
+          ['Terraform State', 'Versioned encrypted S3 remote state with native lockfiles']
         ]
       },
       flux: {
-        badge: 'Pull-Based GitOps',
+        badge: 'GitOps + Karpenter v1.16',
         badgeClass: 'blue',
-        title: 'Flux v2 Controllers (flux-system)',
-        summary: 'Terraform bootstraps Flux v2 (source-controller and kustomize-controller) plus a namespace-scoped reconciler role. Flux watches main on GitHub, substitutes deployment-specific bucket/table/registry values in memory via postBuild, and reconciles gitops/sentinel/api.yaml and model.yaml cleanly.',
+        title: 'Flux v2 & Karpenter v1.16 Controllers',
+        summary: 'Flux v2 reconciles gitops/sentinel (api, model, calibrated HPAs) with a namespace-scoped role. Karpenter v1.16 manages weighted Spot-first/On-Demand-fallback GPU and CPU NodePools with an encrypted SQS Spot interruption queue fed by 4 EventBridge rules.',
         specs: [
-          ['Bootstrap Chart', 'infra/gitops/bootstrap/templates/sync.yaml'],
-          ['Reconciliation', 'GitRepository (1m) + Kustomization (2m, prune: true, wait: true)'],
-          ['RBAC Scope', 'Restricted to namespace sentinel; zero cluster-admin reconciliation']
+          ['Karpenter Pools', 'gpu-spot (w=100), gpu-ondemand (w=10), cpu-workloads (w=50)'],
+          ['Interruption Queue', 'sentinelops-karpenter-interruption (SQS SSE + 4 EventBridge rules)'],
+          ['Flux Scope', 'Restricted to namespace sentinel; zero cluster-admin reconciliation']
         ]
       },
       api: {
-        badge: 'On-Demand CPU Worker',
+        badge: '2–6 HPA · 0-CVE Wolfi',
         badgeClass: 'green',
         title: 'FastAPI Orchestrator & Cloud OS Backend',
-        summary: 'Runs on the On-Demand t3.large CPU node (so the console and history remain available even if Spot GPU capacity is reclaimed). Orchestrates Simulation drills, Live AWS CloudWatch/EC2/EKS/EBS/ECR/CloudTrail telemetry, read-only K8s pod logs, offline BGE embeddings, S3 Vectors RAG, Wasmtime sandboxing, and strict grounding checks.',
+        summary: 'Runs 2–6 replicas (HPA 70% CPU) on On-Demand cpu-secure and Karpenter cpu-workloads nodes so the console and history stay 100% available during Spot GPU transitions. Enforces Reviewer HTTP Basic Auth, telemetry redaction, offline BGE embeddings, S3 Vectors RAG, Wasmtime sandboxing, and DynamoDB 60s conditional worker leases.',
         specs: [
-          ['Code', 'sentinel/server.py + sentinel/live_aws.py + sentinel/scenarios.py'],
-          ['Hardening', 'runAsNonRoot (10001), readOnlyRootFilesystem, drop ALL caps, IMDS disabled'],
-          ['Concurrency', 'Bounded 2-worker executor (returns HTTP 429 + Retry-After when busy)']
+          ['Code', 'sentinel/server.py + sentinel/jobs.py + sentinel/live_aws.py + sentinel/access.py'],
+          ['Hardening', 'Chainguard Wolfi (65532), readOnlyRootFilesystem, drop ALL caps, IMDS off, Basic Auth'],
+          ['Durable Queue', 'DynamoDB investigation-queue GSI, 60s conditional leases, 15s heartbeat, stale-worker fencing']
         ]
       },
       wasm: {
@@ -931,14 +932,14 @@
         ]
       },
       gpu: {
-        badge: 'Spot L40S 48 GB GPU',
+        badge: '805–1,920 tok/s · L40S',
         badgeClass: 'purple',
-        title: 'Nemotron 3.5 Lightning (vLLM v0.27.1)',
-        summary: 'Runs on a tainted Spot g6e.xlarge GPU worker (48 GB L40S VRAM) with the NVIDIA device plugin. Serves nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-NVFP4 pinned to a specific Hugging Face commit SHA with Marlin MoE backend and native tool calling over private ClusterIP http://nemotron:8000/v1.',
+        title: 'Nemotron 3.5 Lightning (vLLM v0.27.1 + CUDA Graphs)',
+        summary: 'Runs 1–2 replicas (HPA 30% calibrated CPU target, RollingUpdate maxSurge=1) on Karpenter-provisioned Spot g6e.xlarge/2xlarge L40S 48 GB GPUs (with weighted gpu-ondemand fallback). Serves Nemotron 3.5 Lightning 30B-A3B NVFP4 with PIECEWISE CUDA Graphs, 32 concurrent sequences, and async scheduling.',
         specs: [
-          ['Manifest', 'gitops/sentinel/model.yaml (ClusterIP :8000, strategy: Recreate)'],
-          ['vLLM Flags', '--max-model-len 8192 --max-num-seqs 2 --enable-auto-tool-choice'],
-          ['Spot Economics', '~$1.36/hr live Spot in us-west-2b (~39% below $2.24/hr On-Demand)']
+          ['Throughput', '805.0 tok/s on 1 GPU (16 streams); 1,920.6 tok/s on 2 GPUs (32 streams, 0.34s TTFT)'],
+          ['vLLM Flags', '--max-num-seqs 32 --gpu-memory-utilization 0.90 --async-scheduling --compilation-config PIECEWISE'],
+          ['Spot Protection', 'Karpenter SQS interruption handler + 160Gi encrypted gp3 + IMDSv2']
         ]
       },
       rag: {
@@ -947,20 +948,20 @@
         title: 'Amazon S3 Vectors + Offline FastEmbed',
         summary: 'FastEmbed BAAI/bge-small-en-v1.5 is cached offline in the Docker image. On startup, 8 operational runbooks are embedded and upserted into S3 Vectors. Each investigation embeds scenario + evidence, retrieves top-2 runbooks by cosine similarity, and enforces strict citation_id grounding.',
         specs: [
-          ['AWS Resource', 'sentinelops-605441705916-vectors / index: runbooks (float32, cosine)'],
+          ['AWS Resource', 'sentinelops-<account>-vectors / index: runbooks (float32, cosine)'],
           ['IAM Scope', 's3vectors:PutVectors, QueryVectors, GetVectors scoped to index ARN'],
           ['Observed Scores', '0.845 to 0.907 cosine match (rank #1 across all verified scenarios)']
         ]
       },
       storage: {
-        badge: 'Immutable Audit Trail',
+        badge: 'PITR + Durable Leases',
         badgeClass: 'green',
-        title: 'S3 Evidence Archive & DynamoDB History',
-        summary: 'Before a completed report is published to DynamoDB, FastAPI writes a complete, self-contained JSON evidence archive (including raw scenario snapshot, telemetry series, observations, citations, Wasmtime output, and validated grounding IDs) to private AES256 S3 at reports/{id}.json.',
+        title: 'S3 Evidence Archive & DynamoDB Durable Queue',
+        summary: 'Before a completed report is published to DynamoDB, FastAPI writes a complete JSON evidence archive to private AES256 S3 at reports/{id}.json. DynamoDB uses PITR and two GSIs (investigation-history for O(1) bounded history without Scan, and investigation-queue for 60s conditional worker leases).',
         specs: [
-          ['S3 Bucket', 'sentinelops-605441705916-reports (Public Access Blocked, AES256)'],
-          ['DynamoDB Table', 'sentinelops-investigations (PAY_PER_REQUEST, ConsistentRead)'],
-          ['Failure Safety', 'S3 archive failure aborts completion; partial reports never marked complete']
+          ['S3 Bucket', 'sentinelops-<account>-reports (Public Access Blocked, AES256)'],
+          ['DynamoDB Table', 'sentinelops-investigations (PAY_PER_REQUEST, PITR, 2 GSIs, 0 Scan)'],
+          ['Failure Safety', 'Stale workers fenced by lease token; S3 archive failure aborts completion']
         ]
       },
       cloudos: {
@@ -1077,11 +1078,11 @@ Content-Type: application/json
         num: '08', short: 'Archive', title: '08. Immutable S3 Archive & DynamoDB Completion',
         desc: 'FastAPI archives the complete evidence package (report + raw scenario_snapshot + verified grounding IDs) to private AES256 S3 reports/{id}.json FIRST, then writes status="complete" to DynamoDB. The polling UI renders the final report immediately.',
         label: 'S3 ARCHIVE KEY & FINAL STEP',
-        code: `s3://sentinelops-605441705916-reports/reports/b7a247b0-6eea-4fc5-8777-5d7cadba1239.json
+        code: `s3://sentinelops-<account>-reports/reports/b7a247b0-6eea-4fc5-8777-5d7cadba1239.json
 
 Step 7/7: S3 evidence archive
   "Archived report as reports/b7a247b0-6eea-4fc5-8777-5d7cadba1239.json."
-Status: complete (14s end-to-end)`
+Status: complete (6–14s end-to-end)`
       }
     ];
 

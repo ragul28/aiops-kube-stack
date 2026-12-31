@@ -12,7 +12,11 @@ variables {
 run "sentinel_autoscaler" {
   command = plan
 
-  variables { sentinel = true }
+  variables {
+    sentinel            = true
+    karpenter_enabled   = false
+    autoscaling_enabled = true
+  }
 
   assert {
     condition = (

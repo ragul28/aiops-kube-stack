@@ -29,13 +29,16 @@ sentinel_init() {
 }
 
 sentinel_connect() {
-  local settings
-  settings=$(terraform -chdir=infra/cluster output -json | jq -ce --arg context "$TF_VAR_context" --arg region "$AWS_REGION" '
+  local outputs settings
+  outputs=$(terraform -chdir=infra/cluster output -json) || return 1
+  settings=$(jq -ce --arg context "$TF_VAR_context" --arg region "$AWS_REGION" '
     select(.context.value==$context) |
     {registry:.url.value,region:$region,vector_bucket:.vector_bucket.value,
      vector_index:.vector_index.value,report_bucket:.report_bucket.value,table:.table.value}
-    | select(all(.[]; type=="string" and length>0))') || return 1
+    | select(all(.[]; type=="string" and length>0))' <<<"$outputs") || return 1
   export TF_VAR_settings="$settings"
+  export TF_VAR_karpenter_interruption_queue="$(jq -r '.karpenter_interruption_queue.value // ""' <<<"$outputs")"
+  export TF_VAR_karpenter_instance_profile="$(jq -r '.karpenter_instance_profile.value // ""' <<<"$outputs")"
   aws eks update-kubeconfig --name "$TF_VAR_name" --kubeconfig "$KUBECONFIG" || return 1
   [[ "$(kubectl config current-context)" == "$TF_VAR_context" ]]
 }

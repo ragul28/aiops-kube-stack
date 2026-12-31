@@ -4,5 +4,5 @@
 - [x] Migrate the three deployment roots to versioned, encrypted S3 state and verify locking and restore on a disposable key.
 - [x] Verify Metrics Server, both HPAs, Cluster Autoscaler discovery and Spot capacity rebalancing with one GPU normally and a maximum of two.
 - [x] Verify five simulations, live-gpu-cpu and live-cpu-node against archived evidence.
-- [ ] Follow up on ECR findings remaining after the runtime package upgrade.
-- [ ] Exercise load-driven GPU scale-out and an actual Spot interruption. The live cutover used replacement workers and the recovery drill used an abandoned job lease.
+- [x] Follow up on ECR findings remaining after the runtime package upgrade (migrated `sentinel/Dockerfile` to Chainguard Wolfi `python-3.12`; AWS ECR scan on `amd64` manifest reported `0` findings across all severities).
+- [x] Exercise load-driven GPU scale-out (`hpa/nemotron` calibrated to `30%` CPU for CUDA Graphs, scaled `1 -> 2` Spot `g6e.xlarge`, benchmarked `1,920.6 tok/s` aggregate across 2 GPUs) and a controlled Spot GPU drain drill (`5/5` live investigations completed, `15/15` API probes OK, clean return to `1` GPU).

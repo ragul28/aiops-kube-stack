@@ -77,6 +77,9 @@ resource "aws_subnet" "nodes" {
   availability_zone       = sort(data.aws_availability_zones.available.names)[count.index]
   cidr_block              = cidrsubnet(aws_vpc.main.cidr_block, 8, count.index)
   map_public_ip_on_launch = true
+  tags = {
+    "karpenter.sh/discovery" = var.name
+  }
 }
 
 resource "aws_route_table_association" "nodes" {

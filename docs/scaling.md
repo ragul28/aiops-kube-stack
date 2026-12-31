@@ -1,29 +1,42 @@
 # SentinelOps scaling
 
-Terraform installs Cluster Autoscaler and Metrics Server in `kube-system`. Apply the cluster root first so the EKS Pod Identity agent and the `cluster-autoscaler` service account association are available before Helm starts the autoscaler. It discovers EKS-managed Auto Scaling groups using their enabled and cluster ownership tags. Its IAM policy requires those same tags for capacity changes and instance removal. The control plane and autoscaler image both use Kubernetes 1.36. Review the autoscaler image pin whenever upgrading EKS. [Amazon EKS Cluster Autoscaler guidance](https://docs.aws.amazon.com/eks/latest/best-practices/cas.html)
+Terraform installs **Karpenter v1.16** and **Metrics Server** in `kube-system`, replacing legacy Cluster Autoscaler (`karpenter_enabled = true`, `autoscaling_enabled = false`). Apply `infra/cluster` first so the EKS Pod Identity association (`kube-system/karpenter`), Terraform-managed EC2 instance profile, subnet/security-group `karpenter.sh/discovery` tags, encrypted SQS interruption queue (`sentinelops-karpenter-interruption`), and four EventBridge interruption rules are ready before `infra/gitops` deploys Karpenter and its `karpenter-pools` Helm chart.
 
-The `cpu-secure` pool scales from one to three nodes, and `gpu-secure` scales from one to two subject to Spot capacity. Use Terraform to change those bounds. The autoscaler owns desired capacity within the bounds. Kubernetes retains two to six Sentinel API replicas targeting 70% of the `api` container's CPU request, and one to two Nemotron replicas targeting 30% (`600m` of the `2` CPU request) of the `vllm` container's CPU request. Because vLLM runs with CUDA Graphs (`PIECEWISE`) and `--async-scheduling`, host CPU idles near `17m` (`<1%`) and saturates near `770m–824m` (`38%–42%`) under heavy concurrent inference, making 30% the calibrated CPU proxy threshold for load-driven GPU scale-out. Nemotron averages utilization across its model containers and keeps its higher replica recommendation for at least ten minutes before scaling down. Each extra model replica needs a free GPU and must load its weights before serving traffic.
+## Node pools and weights
 
-The GPU Auto Scaling group uses capacity rebalancing. EKS requests replacement Spot capacity when an instance is at risk. At the one-node minimum, inference can pause while a new worker joins and loads the model. The HPA uses CPU as a proxy and can miss workloads that saturate only the GPU.
+- **`cpu-secure` (EKS Managed Node Group, On-Demand `t3.large`, `min=1, max=2`)**: Hosts cluster-critical controllers (`coredns`, Flux v2, Metrics Server, and the Karpenter controller itself, pinned off `karpenter.sh/nodepool`) plus baseline Sentinel API capacity.
+- **`NodePool/gpu-spot` (`weight: 100`, `EC2NodeClass/sentinel-gpu`)**: Primary GPU pool for `nemotron`. Provisions Spot `g6e.xlarge` or `g6e.2xlarge` (NVIDIA L40S 48 GB VRAM, AL2023 NVIDIA AMI, `160Gi` encrypted `gp3`, IMDSv2 enforced), labeled `workload=gpu`, tainted `nvidia.com/gpu:NoSchedule`, capped at `2` GPUs / `8` vCPUs, consolidating `WhenEmpty` after `5m`.
+- **`NodePool/gpu-ondemand` (`weight: 10`, `EC2NodeClass/sentinel-gpu`)**: Automatic On-Demand fallback (`g6e.xlarge`/`g6e.2xlarge`, `2` GPUs / `8` vCPUs) used whenever Spot capacity hits `UnfulfillableCapacity`. Requires non-zero AWS EC2 Service Quota `L-DB2E81BA` (*Running On-Demand G and VT instances*) in the deployment region (`aws service-quotas request-service-quota-increase --service-code ec2 --quota-code L-DB2E81BA --desired-value 8`).
+- **`NodePool/cpu-workloads` (`weight: 50`, `EC2NodeClass/sentinel-cpu`)**: Scales burst CPU workloads (`sentinel` HPA `2–6`) across Spot/On-Demand `t3`/`m6i`/`m7i`/`c6i`/`c7i` (`large`/`xlarge`, `40Gi` encrypted `gp3`, IMDSv2), consolidating `WhenEmptyOrUnderutilized` after `2m`, capped at `12` vCPUs.
+- **Managed `gpu-secure` (`min=0, max=1`)**: Retained at `desired=0` after cutover for instant rollback without cluster replacement.
+
+## Pod autoscaling (HPAs)
+
+Kubernetes retains `2–6` Sentinel API replicas targeting `70%` of the `api` container's CPU request, and `1–2` Nemotron replicas targeting `30%` (`600m` of the `2` CPU request) of the `vllm` container's CPU request. Because vLLM runs with CUDA Graphs (`PIECEWISE`, capture sizes `1,2,4,8,16,32`), `--max-num-seqs 32`, and `--async-scheduling`, host CPU idles near `17m` (`<1%`) and saturates near `770m–834m` (`38%–43%`) under heavy concurrent inference, making `30%` the calibrated CPU proxy threshold. Nemotron keeps its higher replica count for at least ten minutes (`stabilizationWindowSeconds: 600`) before scaling down.
+
+## Spot interruption handling
+
+EventBridge forwards EC2 Spot Instance Interruption Warnings, Instance Rebalance Recommendations, Instance State Changes, and AWS Health Scheduled Changes to the encrypted SQS queue `sentinelops-karpenter-interruption`. Karpenter cordons and drains affected Spot nodes immediately and launches a replacement node (preferring `gpu-spot` and falling back to `gpu-ondemand` if Spot capacity is unavailable and On-Demand quota permits). Meanwhile, the Sentinel API stays online on On-Demand `cpu-secure`, and DynamoDB `60s` conditional leases automatically fence stale workers and recover any interrupted investigations once inference returns.
 
 ## Verify a rollout
 
-Run these checks against the intended EKS context after both Terraform roots and Flux finish reconciling.
-
 ```bash
-kubectl -n kube-system rollout status deployment/cluster-autoscaler
+kubectl -n kube-system rollout status deployment/karpenter
 kubectl -n kube-system rollout status deployment/metrics-server
 kubectl get apiservice v1beta1.metrics.k8s.io
+kubectl get ec2nodeclasses,nodepools,nodeclaims -o wide
+kubectl get nodes -L workload,karpenter.sh/nodepool,karpenter.sh/capacity-type,node.kubernetes.io/instance-type
 kubectl top pods -n sentinel
 kubectl -n sentinel get hpa
-kubectl -n kube-system get configmap cluster-autoscaler-status -o yaml
-kubectl get nodes -L eks.amazonaws.com/nodegroup,workload
 ```
 
-Confirm both HPAs have a measured CPU target and the status ConfigMap lists the secure Auto Scaling groups. In a reviewed test window, send enough representative requests to push the target container above its HPA CPU target (70% for the API, 30% for Nemotron). Watch the HPA increase replicas. When Kubernetes cannot place a replica, check its scheduling events and inspect the autoscaler logs for the corresponding pool's scale-up decision. For the model, verify that the second pod becomes ready after its node joins. Stop the test load and verify that the pod count returns to its minimum and surplus nodes are eventually removed. Pending GPU replicas may indicate insufficient Spot quota or capacity. [Amazon EKS Metrics Server guidance](https://docs.aws.amazon.com/eks/latest/userguide/metrics-server.html)
+Confirm both `EC2NodeClass` resources (`sentinel-cpu`, `sentinel-gpu`) and all three `NodePool`s (`gpu-spot`, `gpu-ondemand`, `cpu-workloads`) report `Ready=True`, and both HPAs report measured CPU targets. To test load-driven scaling, send sustained traffic above `70%` CPU on `sentinel` or `30%` CPU on `nemotron`, verify Karpenter creates `NodeClaim`s and joins ready nodes, and confirm empty nodes consolidate back to `1` GPU when load stops.
 
-Metrics Server uses a Helm-generated certificate that the Kubernetes API aggregator verifies against the chart's CA bundle. Rotate the certificate before its one-year expiry by planning a chart upgrade with `tls.helm.lookup = false` for the rotation, then restoring the default lookup behavior. Verify the aggregated API and `kubectl top` after the upgrade.
+Metrics Server uses a Helm-generated certificate verified by the Kubernetes API aggregator against the chart's CA bundle. Rotate before its one-year expiry by planning a chart upgrade with `tls.helm.lookup = false`, then restoring the default lookup behavior.
 
 ## Roll back
 
-Set `autoscaling_enabled=false` in the GitOps root and review its plan to remove Cluster Autoscaler. Apply the cluster root with the same setting to remove its dedicated IAM role and association. Existing node capacity can then be adjusted within the node group's configured bounds by the operator. Metrics Server continues supplying metrics to the HPAs. To roll back pod autoscaling as well, revert the HPA manifests through Git and restore the desired deployment replica counts in the same change.
+To fall back to legacy Cluster Autoscaler without replacing the cluster:
+1. Scale `gpu-secure` managed node group back to `1` and verify `nemotron` is serving on `gpu-secure`.
+2. Apply `infra/gitops` with `-var=karpenter_enabled=false -var=autoscaling_enabled=true` to remove `karpenter-pools` and `karpenter` and restore `cluster-autoscaler`.
+3. Apply `infra/cluster` with `-var=karpenter_enabled=false -var=autoscaling_enabled=true` to remove Karpenter's IAM role, SQS queue, and EventBridge rules and restore the Cluster Autoscaler Pod Identity role.

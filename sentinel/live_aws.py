@@ -34,14 +34,22 @@ ON_DEMAND_RATES_HR = {
     "t3.large": 0.0832,
     "t3.xlarge": 0.1664,
     "m6i.large": 0.096,
+    "m6i.xlarge": 0.192,
+    "m7i.large": 0.1008,
+    "m7i.xlarge": 0.2016,
+    "c6i.large": 0.085,
+    "c6i.xlarge": 0.17,
+    "c7i.large": 0.08925,
+    "c7i.xlarge": 0.1785,
     "g6e.xlarge": 2.242,
     "g6e.2xlarge": 3.013,
 }
 DEFAULT_GPU_SPOT_HR = 1.50
 HOURS_PER_MONTH = 730.0
 ADMIN_PORTS = {22, 3389, 8000, 8080}
-CPU_NODEGROUPS = ("cpu-secure", "cpu")
-GPU_NODEGROUPS = ("gpu-secure", "gpu")
+CPU_NODEGROUPS = ("cpu-secure", "cpu", "cpu-workloads")
+GPU_NODEGROUPS = ("gpu-spot", "gpu-ondemand", "gpu-secure", "gpu")
+MANAGED_NODEGROUPS = frozenset({"cpu-secure", "cpu", "gpu-secure", "gpu"})
 
 _PRESERVED_IPV4_NETWORKS = (
     ipaddress.IPv4Network("0.0.0.0/8"),
@@ -362,7 +370,7 @@ class LiveTelemetry:
         for reservation in response.get("Reservations") or []:
             for instance in reservation.get("Instances") or []:
                 tags = _tag_map(instance)
-                group = tags.get("eks:nodegroup-name") or "worker"
+                group = tags.get("eks:nodegroup-name") or tags.get("karpenter.sh/nodepool") or "worker"
                 by_group.setdefault(group, []).append(instance)
         for group_instances in by_group.values():
             group_instances.sort(
@@ -624,6 +632,7 @@ class LiveTelemetry:
                 {},
             )
             for name in instances
+            if name in MANAGED_NODEGROUPS
         }
         volumes = self._volumes_for_instances([inst["InstanceId"] for inst in all_instances if inst.get("InstanceId")])
         logs_bundle = self.collect_logs(force=force)
