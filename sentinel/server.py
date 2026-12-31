@@ -326,33 +326,50 @@ class Nemotron:
         schema = object_schema(
             {
                 "kind": {"type": "string", "enum": [kind]},
-                "source": {"type": "string"},
+                "source": {
+                    "type": "string",
+                    "description": "Complete Python 3 source code defining `def diagnose(snapshot):` that computes and returns the result dict.",
+                },
                 "evidence_ids": {"type": "array", "items": {"type": "string", "enum": sorted(allowed_ids)}},
             }
         )
-        task_desc = (
-            "Write a Python function `def diagnose(snapshot):` returning "
-            "`{'kind': 'sustained_breach', 'breaches': int, 'longest_run': int, "
-            "'start_index': int|None, 'end_index': int|None, 'evidence_ids': [...]}` "
-            "counting values strictly greater than snapshot['threshold'] and the zero-based "
-            "start/end indices of the longest consecutive run."
-            if kind == "sustained_breach"
-            else "Write a Python function `def diagnose(snapshot):` returning "
-            "`{'kind': 'event_counts', 'total_events': int, 'counts': {code: int}, 'evidence_ids': [...]}` "
-            "counting snapshot['events'] by each event's `code`."
-        )
+        if kind == "sustained_breach":
+            task_desc = (
+                "In the JSON field `source`, write complete executable Python 3 code defining `def diagnose(snapshot):`.\n"
+                "Inputs: `snapshot['samples']` (list of floats), `snapshot['threshold']` (float), `snapshot['events']` (list of `{'id': str, 'code': str}`).\n"
+                "Return a dict with exact keys:\n"
+                "- `kind`: `'sustained_breach'`\n"
+                "- `breaches`: int count of values strictly `> snapshot['threshold']`\n"
+                "- `longest_run`: int length of the longest consecutive run of values strictly `> snapshot['threshold']`\n"
+                "- `start_index`: zero-based int start index of the longest run (or `None` if `longest_run == 0`)\n"
+                "- `end_index`: zero-based int inclusive end index of the longest run (or `None` if `longest_run == 0`)\n"
+                "- `evidence_ids`: `[e['id'] for e in snapshot['events']]`\n"
+                "The `source` field MUST start with `def diagnose(snapshot):` (or an allowed import followed by `def diagnose(snapshot):`)."
+            )
+        else:
+            task_desc = (
+                "In the JSON field `source`, write complete executable Python 3 code defining `def diagnose(snapshot):`.\n"
+                "Input: `snapshot['events']` (list of `{'id': str, 'code': str}`).\n"
+                "Return a dict with exact keys:\n"
+                "- `kind`: `'event_counts'`\n"
+                "- `total_events`: `len(snapshot['events'])`\n"
+                "- `counts`: dict mapping each event `code` to its integer count\n"
+                "- `evidence_ids`: `[e['id'] for e in snapshot['events']]`\n"
+                "The `source` field MUST start with `def diagnose(snapshot):` (or `from collections import Counter` followed by `def diagnose(snapshot):`)."
+            )
         messages = [
             {
                 "role": "system",
                 "content": (
-                    "You propose pure Python diagnostic code to run inside a zero-network gVisor sandbox. "
+                    "You are a Python diagnostic code generator for a zero-network gVisor sandbox. "
+                    "Return ONLY a JSON object with keys `kind`, `source` (actual executable Python 3 code defining `def diagnose(snapshot):`), and `evidence_ids`. "
                     "Use only stdlib imports from json, math, statistics, collections, itertools. "
                     "Never use open, os, sys, subprocess, socket, eval, exec, or dunder attributes."
                 ),
             },
             {
                 "role": "user",
-                "content": f"Snapshot schema: {json_text({'sample_count': len(snapshot['samples']), 'threshold': snapshot['threshold'], 'events': snapshot['events']})}. {task_desc}",
+                "content": f"Snapshot summary: {json_text({'sample_count': len(snapshot['samples']), 'threshold': snapshot['threshold'], 'events': snapshot['events']})}.\n\n{task_desc}",
             },
         ]
         return self.structured(

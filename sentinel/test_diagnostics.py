@@ -134,6 +134,7 @@ class DiagnosticTests(unittest.TestCase):
         self.assertEqual(proposal["kind"], "sustained_breach")
 
         bad_programs = [
+            "snapshot_analysis",
             "import os\ndef diagnose(s): return {}",
             "from subprocess import Popen\ndef diagnose(s): return {}",
             "import socket\ndef diagnose(s): return {}",

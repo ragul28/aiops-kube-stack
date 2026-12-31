@@ -42,6 +42,25 @@ spec:
     eks:cluster-name: {{ .Values.clusterName | quote }}
     Project: {{ .Values.clusterName | quote }}
   userData: |
+    MIME-Version: 1.0
+    Content-Type: multipart/mixed; boundary="//"
+
+    --//
+    Content-Type: application/node.eks.aws
+
+    apiVersion: node.eks.aws/v1alpha1
+    kind: NodeConfig
+    spec:
+      containerd:
+        config: |
+          [plugins."io.containerd.cri.v1.runtime".containerd.runtimes.runsc]
+            runtime_type = "io.containerd.runsc.v1"
+          [plugins."io.containerd.cri.v1.runtime".containerd.runtimes.runsc.options]
+            TypeUrl = "io.containerd.runsc.v1.options"
+            ConfigPath = "/etc/containerd/runsc.toml"
+    --//
+    Content-Type: text/x-shellscript; charset="us-ascii"
+
     #!/usr/bin/env bash
     set -euo pipefail
     ARCH=$(uname -m)
@@ -52,15 +71,24 @@ spec:
     curl -fsSL "${URL}/gvisor.tar.bz2" -o "${TMPDIR}/gvisor.tar.bz2"
     curl -fsSL "${URL}/gvisor.tar.bz2.sha512" -o "${TMPDIR}/gvisor.tar.bz2.sha512"
     (cd "$TMPDIR" && sha512sum -c gvisor.tar.bz2.sha512)
-    tar -xjf "${TMPDIR}/gvisor.tar.bz2" -C /usr/bin
-    chmod 0755 /usr/bin/runsc /usr/bin/containerd-shim-runsc-v1
-    mkdir -p /etc/containerd/config.d
-    cat <<'EOF' > /etc/containerd/config.d/99-runsc.toml
-    version = 3
-    [plugins.'io.containerd.cri.v1.runtime'.containerd.runtimes.runsc]
-      runtime_type = "io.containerd.runsc.v1"
+    tar -xjf "${TMPDIR}/gvisor.tar.bz2" -C /usr/local/bin
+    chmod 0755 /usr/local/bin/runsc /usr/local/bin/containerd-shim-runsc-v1
+    cat <<'EOF' > /etc/containerd/runsc.toml
+    [runsc_config]
+      network = "none"
     EOF
+    if ! grep -q 'runtimes\.runsc' /etc/containerd/config.toml 2>/dev/null; then
+      cat <<'EOF' >> /etc/containerd/config.toml
+
+    [plugins."io.containerd.cri.v1.runtime".containerd.runtimes.runsc]
+      runtime_type = "io.containerd.runsc.v1"
+    [plugins."io.containerd.cri.v1.runtime".containerd.runtimes.runsc.options]
+      TypeUrl = "io.containerd.runsc.v1.options"
+      ConfigPath = "/etc/containerd/runsc.toml"
+    EOF
+    fi
     systemctl restart containerd || true
+    --//--
 ---
 apiVersion: karpenter.sh/v1
 kind: NodePool

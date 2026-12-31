@@ -224,6 +224,18 @@ def validate_source(source: Any) -> str:
     except SyntaxError as exc:
         raise DiagnosticValidationError("syntax_error", f"Proposed Python code has invalid syntax: {exc.msg}.") from exc
 
+    has_diagnose_fn = any(
+        isinstance(node, ast.FunctionDef)
+        and node.name == "diagnose"
+        and len(node.args.args) == 1
+        for node in tree.body
+    )
+    if not has_diagnose_fn:
+        raise DiagnosticValidationError(
+            "missing_diagnose_fn",
+            "Proposed Python source must define top-level `def diagnose(snapshot):`.",
+        )
+
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             for alias in node.names:
