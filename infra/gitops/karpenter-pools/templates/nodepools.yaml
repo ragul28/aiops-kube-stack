@@ -33,7 +33,7 @@ spec:
       expireAfter: 720h
   limits:
     nvidia.com/gpu: "2"
-    cpu: "8"
+    cpu: "16"
   disruption:
     consolidationPolicy: WhenEmpty
     consolidateAfter: 5m
@@ -75,7 +75,7 @@ spec:
       expireAfter: 720h
   limits:
     nvidia.com/gpu: "2"
-    cpu: "8"
+    cpu: "16"
   disruption:
     consolidationPolicy: WhenEmpty
     consolidateAfter: 5m

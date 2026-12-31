@@ -5,14 +5,14 @@ Terraform installs **Karpenter v1.16** and **Metrics Server** in `kube-system`, 
 ## Node pools and weights
 
 - **`cpu-secure` (EKS Managed Node Group, On-Demand `t3.large`, `min=1, max=2`)**: Hosts cluster-critical controllers (`coredns`, Flux v2, Metrics Server, and the Karpenter controller itself, pinned off `karpenter.sh/nodepool`) plus baseline Sentinel API capacity.
-- **`NodePool/gpu-spot` (`weight: 100`, `EC2NodeClass/sentinel-gpu`)**: Primary GPU pool for `nemotron`. Provisions Spot `g6e.xlarge` or `g6e.2xlarge` (NVIDIA L40S 48 GB VRAM, AL2023 NVIDIA AMI, `160Gi` encrypted `gp3`, IMDSv2 enforced), labeled `workload=gpu`, tainted `nvidia.com/gpu:NoSchedule`, capped at `2` GPUs / `8` vCPUs, consolidating `WhenEmpty` after `5m`.
-- **`NodePool/gpu-ondemand` (`weight: 10`, `EC2NodeClass/sentinel-gpu`)**: Automatic On-Demand fallback (`g6e.xlarge`/`g6e.2xlarge`, `2` GPUs / `8` vCPUs) used whenever Spot capacity hits `UnfulfillableCapacity`. Requires non-zero AWS EC2 Service Quota `L-DB2E81BA` (*Running On-Demand G and VT instances*) in the deployment region (`aws service-quotas request-service-quota-increase --service-code ec2 --quota-code L-DB2E81BA --desired-value 8`).
+- **`NodePool/gpu-spot` (`weight: 100`, `EC2NodeClass/sentinel-gpu`)**: Primary GPU pool for `nemotron`. Provisions Spot `g6e.xlarge` or `g6e.2xlarge` (NVIDIA L40S 48 GB VRAM, AL2023 NVIDIA AMI, `160Gi` encrypted `gp3`, IMDSv2 enforced), labeled `workload=gpu`, tainted `nvidia.com/gpu:NoSchedule`, capped at `2` GPUs / `16` vCPUs, consolidating `WhenEmpty` after `5m`.
+- **`NodePool/gpu-ondemand` (`weight: 10`, `EC2NodeClass/sentinel-gpu`)**: Automatic On-Demand fallback (`g6e.xlarge`/`g6e.2xlarge`, `2` GPUs / `16` vCPUs) used whenever Spot capacity hits `UnfulfillableCapacity`, enabling a mixed Spot + On-Demand GPU fleet. Requires non-zero AWS EC2 Service Quota `L-DB2E81BA` (*Running On-Demand G and VT instances*) in the deployment region (`aws service-quotas request-service-quota-increase --service-code ec2 --quota-code L-DB2E81BA --desired-value 8`).
 - **`NodePool/cpu-workloads` (`weight: 50`, `EC2NodeClass/sentinel-cpu`)**: Scales burst CPU workloads (`sentinel` HPA `2–6`) across Spot/On-Demand `t3`/`m6i`/`m7i`/`c6i`/`c7i` (`large`/`xlarge`, `40Gi` encrypted `gp3`, IMDSv2), consolidating `WhenEmptyOrUnderutilized` after `2m`, capped at `12` vCPUs.
 - **Managed `gpu-secure` (`min=0, max=1`)**: Retained at `desired=0` after cutover for instant rollback without cluster replacement.
 
 ## Pod autoscaling (HPAs)
 
-Kubernetes retains `2–6` Sentinel API replicas targeting `70%` of the `api` container's CPU request, and `1–2` Nemotron replicas targeting `30%` (`600m` of the `2` CPU request) of the `vllm` container's CPU request. Because vLLM runs with CUDA Graphs (`PIECEWISE`, capture sizes `1,2,4,8,16,32`), `--max-num-seqs 32`, and `--async-scheduling`, host CPU idles near `17m` (`<1%`) and saturates near `770m–834m` (`38%–43%`) under heavy concurrent inference, making `30%` the calibrated CPU proxy threshold. Nemotron keeps its higher replica count for at least ten minutes (`stabilizationWindowSeconds: 600`) before scaling down.
+Kubernetes retains `2–6` Sentinel API replicas targeting `70%` of the `api` container's CPU request, and `1–2` Nemotron replicas targeting `38%` (`760m` of the `2` CPU request) of the `vllm` container's CPU request. Because vLLM runs with CUDA Graphs (`PIECEWISE`, capture sizes `1,2,4,8,16,32`), `--max-num-seqs 32`, and `--async-scheduling`, host CPU idles near `17m` (`<1%`) and saturates near `770m–834m` (`38%–43%`) under heavy concurrent inference. Setting `averageUtilization: 38` together with `scaleUp.stabilizationWindowSeconds: 180` (`+1` pod per `180s`) prevents short interactive Assistant bursts from spinning up a second GPU, while `scaleDown.stabilizationWindowSeconds: 600` retains capacity for at least ten minutes before scaling down.
 
 ## Spot interruption handling
 
@@ -30,7 +30,7 @@ kubectl top pods -n sentinel
 kubectl -n sentinel get hpa
 ```
 
-Confirm both `EC2NodeClass` resources (`sentinel-cpu`, `sentinel-gpu`) and all three `NodePool`s (`gpu-spot`, `gpu-ondemand`, `cpu-workloads`) report `Ready=True`, and both HPAs report measured CPU targets. To test load-driven scaling, send sustained traffic above `70%` CPU on `sentinel` or `30%` CPU on `nemotron`, verify Karpenter creates `NodeClaim`s and joins ready nodes, and confirm empty nodes consolidate back to `1` GPU when load stops.
+Confirm both `EC2NodeClass` resources (`sentinel-cpu`, `sentinel-gpu`) and all three `NodePool`s (`gpu-spot`, `gpu-ondemand`, `cpu-workloads`) report `Ready=True`, and both HPAs report measured CPU targets. To test load-driven scaling, send sustained traffic above `70%` CPU on `sentinel` or `38%` CPU for `3m+` on `nemotron`, verify Karpenter creates `NodeClaim`s and joins ready nodes, and confirm empty nodes consolidate back to `1` GPU when load stops.
 
 Metrics Server uses a Helm-generated certificate verified by the Kubernetes API aggregator against the chart's CA bundle. Rotate before its one-year expiry by planning a chart upgrade with `tls.helm.lookup = false`, then restoring the default lookup behavior.
 

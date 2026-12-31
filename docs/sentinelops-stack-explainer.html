@@ -936,7 +936,7 @@
         badge: '805–1,920 tok/s · L40S',
         badgeClass: 'purple',
         title: 'Nemotron 3.5 Lightning (vLLM v0.27.1 + CUDA Graphs)',
-        summary: 'Runs 1–2 replicas (HPA 30% calibrated CPU target, RollingUpdate maxSurge=1) on Karpenter-provisioned Spot g6e.xlarge/2xlarge L40S 48 GB GPUs (with weighted gpu-ondemand fallback). Serves Nemotron 3.5 Lightning 30B-A3B NVFP4 with PIECEWISE CUDA Graphs, 32 concurrent sequences, and async scheduling.',
+        summary: 'Runs 1–2 replicas (HPA 38% calibrated CPU target with 180s scale-up stabilization, RollingUpdate maxSurge=1) on Karpenter-provisioned Spot g6e.xlarge/2xlarge L40S 48 GB GPUs (with weighted gpu-ondemand fallback). Serves Nemotron 3.5 Lightning 30B-A3B NVFP4 with PIECEWISE CUDA Graphs, 32 concurrent sequences, and async scheduling.',
         specs: [
           ['Throughput', '805.0 tok/s on 1 GPU (16 streams); 1,920.6 tok/s on 2 GPUs (32 streams, 0.34s TTFT)'],
           ['vLLM Flags', '--max-num-seqs 32 --gpu-memory-utilization 0.90 --async-scheduling --compilation-config PIECEWISE'],
