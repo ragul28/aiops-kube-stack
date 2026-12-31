@@ -1,0 +1,1158 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SentinelOps AI — A-to-Z Stack &amp; Architecture Explainer</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #09090b;
+      --surface: #111114;
+      --subtle: #16161b;
+      --hover: #1d1d25;
+      --selected: #14223b;
+      --border: #24242d;
+      --border-soft: #1b1b22;
+      --border-strong: #353545;
+      --text: #f4f4f5;
+      --text-2: #a1a1aa;
+      --muted: #71717a;
+      --blue: #60a5fa;
+      --blue-bg: rgba(59, 130, 246, 0.14);
+      --green: #4ade80;
+      --green-bg: rgba(34, 197, 94, 0.12);
+      --amber: #fbbf24;
+      --amber-bg: rgba(245, 158, 11, 0.12);
+      --red: #f87171;
+      --red-bg: rgba(239, 68, 68, 0.13);
+      --purple: #c084fc;
+      --purple-bg: rgba(192, 132, 252, 0.12);
+      --sans: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+    }
+
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--sans);
+      font-size: 14px;
+      line-height: 1.6;
+      -webkit-font-smoothing: antialiased;
+    }
+    .mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+    a { color: var(--blue); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+
+    /* Sticky Header */
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 50;
+      background: rgba(17, 17, 20, 0.92);
+      backdrop-filter: blur(10px);
+      border-bottom: 1px solid var(--border);
+    }
+    .nav-inner {
+      max-width: 1240px;
+      margin: 0 auto;
+      padding: 0 24px;
+      min-height: 54px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 600;
+      font-size: 14.5px;
+      letter-spacing: -0.02em;
+      color: var(--text);
+    }
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 18px;
+      flex-wrap: wrap;
+      font-size: 13px;
+    }
+    .nav-links a { color: var(--text-2); }
+    .nav-links a:hover { color: var(--text); text-decoration: none; }
+
+    /* Layout */
+    main {
+      max-width: 1240px;
+      margin: 0 auto;
+      padding: 32px 24px 72px;
+      display: flex;
+      flex-direction: column;
+      gap: 36px;
+    }
+
+    .section-eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 11.5px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--blue);
+      margin-bottom: 8px;
+    }
+    h1 {
+      margin: 0;
+      font-size: 30px;
+      line-height: 1.2;
+      letter-spacing: -0.03em;
+    }
+    h2 {
+      margin: 0;
+      font-size: 20px;
+      line-height: 1.3;
+      letter-spacing: -0.02em;
+    }
+    h3 {
+      margin: 0;
+      font-size: 15px;
+      line-height: 1.35;
+      letter-spacing: -0.01em;
+    }
+    p.lead {
+      margin: 10px 0 0;
+      color: var(--text-2);
+      max-width: 78ch;
+      font-size: 14.5px;
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      overflow: hidden;
+    }
+    .card-head {
+      padding: 16px 22px;
+      background: var(--subtle);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .card-body { padding: 22px; }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 500;
+      border: 1px solid var(--border);
+      background: var(--subtle);
+      color: var(--text-2);
+      white-space: nowrap;
+    }
+    .pill.green { border-color: rgba(34, 197, 94, 0.35); background: var(--green-bg); color: var(--green); }
+    .pill.blue { border-color: rgba(59, 130, 246, 0.35); background: var(--blue-bg); color: var(--blue); }
+    .pill.amber { border-color: rgba(245, 158, 11, 0.35); background: var(--amber-bg); color: var(--amber); }
+    .pill.red { border-color: rgba(239, 68, 68, 0.35); background: var(--red-bg); color: var(--red); }
+    .pill.purple { border-color: rgba(192, 132, 252, 0.35); background: var(--purple-bg); color: var(--purple); }
+
+    /* Hero KPI Strip */
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      border-top: 1px solid var(--border);
+      margin-top: 22px;
+    }
+    .kpi {
+      padding: 16px 20px;
+      border-right: 1px solid var(--border-soft);
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .kpi:last-child { border-right: 0; }
+    .kpi-label { font-size: 12px; color: var(--muted); }
+    .kpi-val { font-size: 20px; font-weight: 600; letter-spacing: -0.02em; }
+    .kpi-sub { font-size: 12px; color: var(--text-2); }
+
+    /* Interactive Architecture SVG + Inspector */
+    .arch-layout {
+      display: grid;
+      grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+      gap: 20px;
+      align-items: start;
+    }
+    .svg-box {
+      background: #0c0c0f;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 14px;
+      overflow-x: auto;
+    }
+    svg.arch-svg {
+      width: 100%;
+      height: auto;
+      display: block;
+    }
+    .node-group { cursor: pointer; transition: opacity 120ms ease; }
+    .node-group:hover .node-rect { stroke: #60a5fa; fill: #182032; }
+    .node-group.active .node-rect { stroke: #60a5fa; stroke-width: 2; fill: #14223b; }
+    .node-rect {
+      fill: #141419;
+      stroke: #2c2c38;
+      stroke-width: 1.2;
+      rx: 7;
+    }
+    .node-title { fill: #f4f4f5; font-size: 12.5px; font-weight: 600; font-family: var(--sans); }
+    .node-sub { fill: #a1a1aa; font-size: 10.5px; font-family: var(--mono); }
+    .zone-rect { fill: rgba(255,255,255,0.015); stroke: #272733; stroke-dasharray: 4 4; rx: 10; }
+    .zone-label { fill: #71717a; font-size: 10.5px; font-weight: 600; font-family: var(--mono); text-transform: uppercase; letter-spacing: 0.05em; }
+    .edge { stroke: #3f3f4e; stroke-width: 1.4; fill: none; }
+    .edge-accent { stroke: #3b82f6; stroke-width: 1.5; fill: none; }
+    .edge-green { stroke: #22c55e; stroke-width: 1.4; stroke-dasharray: 4 3; fill: none; }
+
+    .inspector {
+      background: var(--subtle);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 18px 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .kv-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .kv {
+      padding: 9px 12px;
+      background: var(--surface);
+      border: 1px solid var(--border-soft);
+      border-radius: 6px;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+    .kv-k { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+    .kv-v { font-size: 12.5px; color: var(--text); word-break: break-word; }
+
+    /* Interactive Stepper */
+    .stepper-controls {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 7px 13px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      font-size: 12.5px;
+      font-weight: 500;
+      cursor: pointer;
+    }
+    .btn:hover:not(:disabled) { background: var(--hover); border-color: var(--border-strong); }
+    .btn.primary { background: #f4f4f5; color: #09090b; border-color: #f4f4f5; }
+    .btn.primary:hover { background: #ffffff; }
+    .btn:disabled { opacity: 0.4; cursor: not-allowed; }
+
+    .step-rail {
+      display: grid;
+      grid-template-columns: repeat(8, minmax(0, 1fr));
+      gap: 8px;
+      margin-bottom: 18px;
+    }
+    .step-btn {
+      text-align: left;
+      padding: 10px;
+      border-radius: 7px;
+      border: 1px solid var(--border);
+      background: var(--subtle);
+      color: var(--text-2);
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .step-btn:hover { background: var(--hover); color: var(--text); }
+    .step-btn.active { border-color: var(--blue); background: var(--selected); color: var(--text); }
+    .step-num { font-size: 11px; color: var(--blue); font-weight: 600; }
+    .step-short { font-size: 12px; font-weight: 500; line-height: 1.3; }
+
+    .step-detail-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+      gap: 18px;
+      align-items: start;
+    }
+    pre.code {
+      margin: 0;
+      padding: 14px 16px;
+      background: #08080a;
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      font-family: var(--mono);
+      font-size: 12px;
+      line-height: 1.55;
+      color: #d4d4d8;
+      overflow-x: auto;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    /* Sandbox Memory Layout */
+    .two-col {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 20px;
+    }
+    .mem-bar {
+      display: grid;
+      grid-template-columns: 1fr 1fr 0.7fr 0.7fr 3.6fr;
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      overflow: hidden;
+      margin: 14px 0;
+    }
+    .mem-seg {
+      padding: 10px 8px;
+      border-right: 1px solid var(--border);
+      background: var(--subtle);
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+    .mem-seg:last-child { border-right: 0; background: var(--selected); }
+    .mem-off { font-size: 10.5px; color: var(--muted); }
+    .mem-name { font-size: 12px; font-weight: 600; color: var(--text); }
+    .mem-type { font-size: 11px; color: var(--blue); }
+
+    .boundary-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+      margin-top: 12px;
+    }
+    .b-box {
+      padding: 13px 15px;
+      border-radius: 7px;
+      border: 1px solid var(--border);
+      background: var(--subtle);
+    }
+    .b-box ul {
+      margin: 8px 0 0;
+      padding-left: 18px;
+      color: var(--text-2);
+      font-size: 12.5px;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+
+    /* Tables */
+    .table-wrap { overflow-x: auto; }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+      text-align: left;
+    }
+    th {
+      padding: 10px 14px;
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--muted);
+      background: var(--subtle);
+      border-bottom: 1px solid var(--border);
+      white-space: nowrap;
+    }
+    td {
+      padding: 11px 14px;
+      border-bottom: 1px solid var(--border-soft);
+      color: var(--text-2);
+      vertical-align: top;
+    }
+    td strong { color: var(--text); font-weight: 600; }
+    tbody tr:last-child td { border-bottom: 0; }
+
+    /* Port Chain */
+    .hop-row {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: 10px;
+    }
+    .hop {
+      padding: 13px 14px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: var(--subtle);
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+    .hop-port { font-size: 12px; color: var(--blue); font-weight: 600; }
+    .hop-desc { font-size: 12px; color: var(--text-2); }
+
+    footer {
+      border-top: 1px solid var(--border);
+      padding-top: 20px;
+      color: var(--muted);
+      font-size: 12.5px;
+      display: flex;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+
+    @media (max-width: 980px) {
+      .arch-layout, .step-detail-grid, .two-col, .boundary-grid { grid-template-columns: 1fr; }
+      .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .kpi { border-bottom: 1px solid var(--border-soft); }
+      .step-rail { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+      .hop-row { grid-template-columns: 1fr; }
+    }
+    @media (max-width: 600px) {
+      .kpi-grid, .step-rail { grid-template-columns: 1fr; }
+      .mem-bar { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="nav-inner">
+      <div class="brand">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <rect x="2" y="2" width="20" height="20" rx="5" fill="#F4F4F5"/>
+          <path d="M7.25 14.5L10.5 11.25L13 13.75L16.75 9.5" stroke="#09090B" stroke-width="1.9" stroke-linecap="square"/>
+          <rect x="15.25" y="7.75" width="2.5" height="2.5" fill="#09090B"/>
+          <rect x="6.25" y="14.75" width="2.25" height="2.25" fill="#09090B"/>
+        </svg>
+        <span>SentinelOps AI</span>
+        <span class="pill blue">Standalone Stack Explainer</span>
+      </div>
+      <nav class="nav-links" aria-label="Page sections">
+        <a href="#overview">Overview</a>
+        <a href="#architecture">Interactive Architecture</a>
+        <a href="#lifecycle">A-to-Z Flow</a>
+        <a href="#sandbox">Wasmtime Sandbox</a>
+        <a href="#rag">S3 Vectors RAG</a>
+        <a href="#ports">Ports &amp; Cloud OS</a>
+        <a href="#proof">Live Verification</a>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <!-- 1. HERO / OVERVIEW -->
+    <section id="overview" class="card">
+      <div class="card-body" style="padding-bottom: 0;">
+        <div class="section-eyebrow">End-to-End Platform Walkthrough · AWS EKS (us-west-2)</div>
+        <h1>How SentinelOps Works — From A to Z</h1>
+        <p class="lead">
+          SentinelOps is a private, Terraform-provisioned <strong>AI Cloud OS</strong> running on Amazon EKS.
+          It pairs <strong>Simulation incident drills</strong> with <strong>Live read-only AWS telemetry, logs, resource/cost maps, security compliance, and CloudTrail audit trails</strong>,
+          investigated by <strong>Nemotron 3.5 Lightning (30B-A3B NVFP4)</strong> on a Spot NVIDIA L40S GPU, grounded in <strong>Amazon S3 Vectors RAG</strong>,
+          and executed deterministically inside a <strong>zero-import Wasmtime sandbox</strong>.
+        </p>
+      </div>
+      <div class="kpi-grid">
+        <div class="kpi">
+          <span class="kpi-label">Sovereign GPU Inference</span>
+          <span class="kpi-val mono">Nemotron 3.5</span>
+          <span class="kpi-sub">30B-A3B NVFP4 · vLLM on Spot g6e.xlarge (L40S 48 GB)</span>
+        </div>
+        <div class="kpi">
+          <span class="kpi-label">Agent Tool Isolation</span>
+          <span class="kpi-val mono">Wasmtime 64 KiB</span>
+          <span class="kpi-sub">0 host imports · 0 WASI · 1M fuel cap · fresh per call</span>
+        </div>
+        <div class="kpi">
+          <span class="kpi-label">RAG Vector Knowledge</span>
+          <span class="kpi-val mono">S3 Vectors</span>
+          <span class="kpi-sub">Offline BGE 384-dim cosine · 8 runbooks · strict ID guard</span>
+        </div>
+        <div class="kpi">
+          <span class="kpi-label">Live Sandbox Economics</span>
+          <span class="kpi-val mono" style="color: var(--green);">$1.57/hr</span>
+          <span class="kpi-sub">39.3% Spot GPU savings · 100% Terraform + Flux GitOps</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- 2. INTERACTIVE ARCHITECTURE DIAGRAM -->
+    <section id="architecture" class="card">
+      <div class="card-head">
+        <div>
+          <h2>Interactive System Architecture (Click any component to drill down)</h2>
+        </div>
+        <span class="pill green">Click nodes on the diagram</span>
+      </div>
+      <div class="card-body">
+        <div class="arch-layout">
+          <div class="svg-box">
+            <svg class="arch-svg" viewBox="0 0 760 520" role="img" aria-label="SentinelOps interactive architecture diagram">
+              <defs>
+                <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                  <path d="M 0 1 L 10 5 L 0 9 z" fill="#525266"/>
+                </marker>
+                <marker id="arrow-blue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                  <path d="M 0 1 L 10 5 L 0 9 z" fill="#60a5fa"/>
+                </marker>
+                <marker id="arrow-green" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                  <path d="M 0 1 L 10 5 L 0 9 z" fill="#4ade80"/>
+                </marker>
+              </defs>
+
+              <!-- Zones -->
+              <rect class="zone-rect" x="14" y="14" width="350" height="92"/>
+              <text class="zone-label" x="28" y="33">Operator Workstation (Private Loopback)</text>
+
+              <rect class="zone-rect" x="394" y="14" width="352" height="92"/>
+              <text class="zone-label" x="408" y="33">CI/CD Supply Chain (GitHub OIDC -> Private ECR)</text>
+
+              <rect class="zone-rect" x="14" y="128" width="732" height="252"/>
+              <text class="zone-label" x="28" y="147">Amazon EKS 1.36 (sentinelops · Dedicated VPC · CIDR-Locked API)</text>
+
+              <rect class="zone-rect" x="14" y="400" width="732" height="106"/>
+              <text class="zone-label" x="28" y="419">AWS Managed Data, Vector RAG &amp; Read-Only Cloud OS APIs (HTTPS :443 via Pod Identity)</text>
+
+              <!-- Edges -->
+              <path class="edge-accent" d="M 188 94 L 188 164" marker-end="url(#arrow-blue)"/>
+              <path class="edge" d="M 570 94 L 570 164" marker-end="url(#arrow)"/>
+              <path class="edge" d="M 480 202 L 386 202" marker-end="url(#arrow)"/>
+              <path class="edge-accent" d="M 386 236 L 460 288" marker-end="url(#arrow-blue)"/>
+              <path class="edge-accent" d="M 188 264 L 188 288" marker-end="url(#arrow-blue)"/>
+              <path class="edge-green" d="M 120 264 L 120 432" marker-end="url(#arrow-green)"/>
+              <path class="edge-green" d="M 275 264 L 378 432" marker-end="url(#arrow-green)"/>
+              <path class="edge-green" d="M 340 264 L 620 432" marker-end="url(#arrow-green)"/>
+
+              <!-- Clickable Nodes -->
+              <g class="node-group" data-node="operator" tabindex="0">
+                <rect class="node-rect" x="30" y="44" width="318" height="50"/>
+                <text class="node-title" x="44" y="65">Browser &amp; scripts/review.sh Tunnel</text>
+                <text class="node-sub" x="44" y="83">http://127.0.0.1:8787 -&gt; svc/sentinel:80</text>
+              </g>
+
+              <g class="node-group" data-node="gitops" tabindex="0">
+                <rect class="node-rect" x="410" y="44" width="320" height="50"/>
+                <text class="node-title" x="424" y="65">GitHub Actions OIDC + Private ECR</text>
+                <text class="node-sub" x="424" y="83">verify -&gt; build -&gt; push @sha256 -&gt; promote main</text>
+              </g>
+
+              <g class="node-group" data-node="api" tabindex="0">
+                <rect class="node-rect" x="30" y="164" width="356" height="100"/>
+                <text class="node-title" x="44" y="187">FastAPI Orchestrator + Next.js 16 Console</text>
+                <text class="node-sub" x="44" y="206">CPU Node (On-Demand t3.large · :8080)</text>
+                <text class="node-sub" x="44" y="224">FastEmbed BGE (offline 384d) · Cloud OS APIs</text>
+                <text class="node-sub" x="44" y="242">Pod Identity (IMDS off) · Read-only K8s log RBAC</text>
+              </g>
+
+              <g class="node-group" data-node="flux" tabindex="0">
+                <rect class="node-rect" x="480" y="164" width="250" height="76"/>
+                <text class="node-title" x="494" y="187">Flux v2 GitOps Controllers</text>
+                <text class="node-sub" x="494" y="206">Namespace: flux-system</text>
+                <text class="node-sub" x="494" y="224">Reconciles gitops/sentinel</text>
+              </g>
+
+              <g class="node-group active" data-node="wasm" tabindex="0">
+                <rect class="node-rect" x="30" y="290" width="356" height="74"/>
+                <text class="node-title" x="44" y="313">Wasmtime Agent Sandbox (sentinel/tools.py)</text>
+                <text class="node-sub" x="44" y="331">Fresh Instance · 64 KiB fixed RAM · 1M fuel</text>
+                <text class="node-sub" x="44" y="349">0 host imports · 0 WASI · 0 FS · 0 Net · 0 AWS</text>
+              </g>
+
+              <g class="node-group" data-node="gpu" tabindex="0">
+                <rect class="node-rect" x="424" y="290" width="306" height="74"/>
+                <text class="node-title" x="438" y="313">Nemotron 3.5 Lightning (vLLM v0.27.1)</text>
+                <text class="node-sub" x="438" y="331">Spot g6e.xlarge (L40S 48 GB) · :8000</text>
+                <text class="node-sub" x="438" y="349">30B-A3B NVFP4 · native tool calling</text>
+              </g>
+
+              <g class="node-group" data-node="rag" tabindex="0">
+                <rect class="node-rect" x="30" y="432" width="218" height="60"/>
+                <text class="node-title" x="44" y="454">Amazon S3 Vectors RAG</text>
+                <text class="node-sub" x="44" y="472">runbooks · 384d cosine</text>
+              </g>
+
+              <g class="node-group" data-node="storage" tabindex="0">
+                <rect class="node-rect" x="268" y="432" width="222" height="60"/>
+                <text class="node-title" x="282" y="454">S3 Reports + DynamoDB</text>
+                <text class="node-sub" x="282" y="472">AES256 JSON + PAY_PER_REQ</text>
+              </g>
+
+              <g class="node-group" data-node="cloudos" tabindex="0">
+                <rect class="node-rect" x="510" y="432" width="220" height="60"/>
+                <text class="node-title" x="524" y="454">Live AWS Read-Only APIs</text>
+                <text class="node-sub" x="524" y="472">CW · EC2/Spot · EKS · CT</text>
+              </g>
+            </svg>
+          </div>
+
+          <div class="inspector" id="arch-inspector" aria-live="polite"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3. A-TO-Z INVESTIGATION LIFECYCLE -->
+    <section id="lifecycle" class="card">
+      <div class="card-head">
+        <div>
+          <h2>A-to-Z Investigation Flow (Interactive Stepper)</h2>
+        </div>
+        <div class="stepper-controls">
+          <button class="btn" id="step-prev" type="button">&larr; Previous</button>
+          <button class="btn primary" id="step-next" type="button">Next step &rarr;</button>
+        </div>
+      </div>
+      <div class="card-body">
+        <div class="step-rail" id="step-rail"></div>
+        <div class="step-detail-grid">
+          <div id="step-copy"></div>
+          <div>
+            <div style="font-size: 11.5px; color: var(--muted); margin-bottom: 6px;" class="mono" id="step-payload-label">REAL PAYLOAD</div>
+            <pre class="code" id="step-payload"></pre>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 4. AGENT SANDBOX DEEP DIVE -->
+    <section id="sandbox" class="card">
+      <div class="card-head">
+        <div>
+          <h2>How the Wasmtime Agent Sandbox Works</h2>
+        </div>
+        <span class="pill purple">sentinel/tools.py · 23 Unit Tests</span>
+      </div>
+      <div class="card-body">
+        <p style="margin-top: 0; color: var(--text-2); max-width: 82ch;">
+          LLMs are great at synthesis and root-cause reasoning, but unreliable at arithmetic and dangerous if granted host shell/Python execution.
+          SentinelOps separates <strong>reasoning (Nemotron on GPU)</strong> from <strong>tool execution (Wasmtime on CPU)</strong>:
+          when Nemotron decides to call <code class="mono">analyze_series</code>, FastAPI validates the request and runs an embedded WebAssembly (<code class="mono">WAT</code>) kernel inside a brand-new, hermetically sealed Wasmtime instance.
+        </p>
+
+        <h3 style="margin-top: 18px;">Fixed 1-Page (64 KiB) Non-Growable Linear Memory Layout</h3>
+        <div class="mem-bar" role="img" aria-label="Wasmtime 64 KiB linear memory layout">
+          <div class="mem-seg">
+            <span class="mem-off mono">0..7</span>
+            <span class="mem-name">peak</span>
+            <span class="mem-type mono">f64 out</span>
+          </div>
+          <div class="mem-seg">
+            <span class="mem-off mono">8..15</span>
+            <span class="mem-name">mean</span>
+            <span class="mem-type mono">f64 out</span>
+          </div>
+          <div class="mem-seg">
+            <span class="mem-off mono">16..19</span>
+            <span class="mem-name">breaches</span>
+            <span class="mem-type mono">i32 out</span>
+          </div>
+          <div class="mem-seg">
+            <span class="mem-off mono">20..31</span>
+            <span class="mem-name">pad</span>
+            <span class="mem-type mono">12B guard</span>
+          </div>
+          <div class="mem-seg">
+            <span class="mem-off mono">32..65,535</span>
+            <span class="mem-name">f64[count] telemetry series</span>
+            <span class="mem-type mono">up to 8,188 samples · Neumaier summation</span>
+          </div>
+        </div>
+
+        <div class="boundary-grid">
+          <div class="b-box">
+            <div style="display:flex; justify-content:space-between; align-items:center;">
+              <h3>What Happens Inside the Guest</h3>
+              <span class="pill green">Deterministic Math</span>
+            </div>
+            <ul>
+              <li><strong>Fresh Store &amp; Instance per call</strong> — zero state leaks between investigations.</li>
+              <li><strong>Defense-in-depth validation</strong> — both Python host and WASM guest reject empty arrays, &gt;8,188 elements, booleans, <code class="mono">NaN</code>, and <code class="mono">±Inf</code>.</li>
+              <li><strong>Numerically stable math</strong> — Neumaier compensated summation with pre-scaled overflow fallback computes exact <code class="mono">peak</code>, <code class="mono">mean</code>, and strict <code class="mono">val &gt; threshold</code> breach count.</li>
+              <li><strong>Instruction fuel cap</strong> — <code class="mono">FUEL_BUDGET = 1,000,000</code> traps immediately if execution ever exceeds bounds.</li>
+            </ul>
+          </div>
+          <div class="b-box">
+            <div style="display:flex; justify-content:space-between; align-items:center;">
+              <h3>What the Sandbox Cannot Access</h3>
+              <span class="pill red">Zero Capabilities</span>
+            </div>
+            <ul>
+              <li><strong>Zero host imports</strong> (<code class="mono">Instance(store, module, [])</code>) and <strong>no WASI</strong>.</li>
+              <li><strong>No filesystem</strong> — cannot read <code class="mono">/etc</code>, pod secrets, or container files.</li>
+              <li><strong>No network sockets</strong> — cannot reach AWS metadata, internal services, or the internet.</li>
+              <li><strong>No AWS credentials &amp; no arbitrary code</strong> — Nemotron selects the tool parameter only; it never supplies executable code or shell commands.</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 5. S3 VECTORS RAG PIPELINE -->
+    <section id="rag" class="card">
+      <div class="card-head">
+        <div>
+          <h2>Offline BGE Embeddings + Amazon S3 Vectors RAG</h2>
+        </div>
+        <span class="pill blue">BAAI/bge-small-en-v1.5 · 384-dim Cosine</span>
+      </div>
+      <div class="card-body">
+        <div class="two-col">
+          <div>
+            <h3>1. Build-Time Model Cache &amp; Startup Indexing</h3>
+            <p style="color: var(--text-2); margin-top: 6px;">
+              During <code class="mono">docker build</code>, <code class="mono">sentinel/Dockerfile</code> pre-downloads <code class="mono">BAAI/bge-small-en-v1.5</code> into <code class="mono">/opt/fastembed</code> and sets <code class="mono">HF_HUB_OFFLINE=1</code>.
+              When the pod boots, <code class="mono">Storage.index_runbooks()</code> embeds all <strong>8 operational runbooks</strong> (5 simulation + 3 live AWS/EKS/FinOps) and upserts them into S3 Vectors via <code class="mono">s3vectors:PutVectors</code>.
+              <code class="mono">/health</code> stays HTTP <code class="mono">503</code> until indexing succeeds and Nemotron responds.
+            </p>
+            <h3 style="margin-top: 16px;">2. Retrieval &amp; Anti-Hallucination Grounding Guard</h3>
+            <p style="color: var(--text-2); margin-top: 6px;">
+              Every investigation embeds the scenario metadata + all observations and calls <code class="mono">s3vectors:QueryVectors(topK=2)</code>.
+              Nemotron must return JSON with <code class="mono">evidence_ids</code> and <code class="mono">citation_ids</code> chosen strictly from the supplied inputs.
+              If the model invents or omits an ID, FastAPI rejects the response and marks the investigation <code class="mono">failed</code> without archiving an ungrounded report.
+            </p>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>Runbook ID</th><th>Domain</th><th>Observed Live Match</th></tr>
+              </thead>
+              <tbody>
+                <tr><td class="mono"><strong>batch</strong></td><td>ETL schema / poison parquet DLQ</td><td class="mono" style="color: var(--green);">90.7% (rank #1)</td></tr>
+                <tr><td class="mono"><strong>api</strong></td><td>Gateway 5xx &amp; OAuth canary rollback</td><td class="mono" style="color: var(--green);">90.1% (rank #1)</td></tr>
+                <tr><td class="mono"><strong>infra</strong></td><td>K8s MemoryPressure &amp; OOMKill</td><td class="mono" style="color: var(--green);">90.0% (rank #1)</td></tr>
+                <tr><td class="mono"><strong>live-cost-security</strong></td><td>Spot GPU run-rate &amp; compliance</td><td class="mono" style="color: var(--green);">87.9% (rank #1)</td></tr>
+                <tr><td class="mono"><strong>cost</strong></td><td>NAT egress / replication loop burn</td><td class="mono" style="color: var(--green);">87.2% (rank #1)</td></tr>
+                <tr><td class="mono"><strong>live-gpu</strong></td><td>Spot L40S ingress &amp; weight loading</td><td class="mono" style="color: var(--green);">86.1% (rank #1)</td></tr>
+                <tr><td class="mono"><strong>latency</strong></td><td>Checkout P99 &amp; Postgres lock pool</td><td class="mono" style="color: var(--green);">85.6% (rank #1)</td></tr>
+                <tr><td class="mono"><strong>live-eks-storage</strong></td><td>CPU node &amp; DynamoDB RCU bursts</td><td class="mono" style="color: var(--green);">84.5% (rank #1)</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 6. PORT CHAIN & HOLISTIC CLOUD OS -->
+    <section id="ports" class="card">
+      <div class="card-head">
+        <div>
+          <h2>Zero-Trust Port Chain &amp; Holistic Cloud OS Coverage</h2>
+        </div>
+        <span class="pill green">No Public ALB / Ingress</span>
+      </div>
+      <div class="card-body">
+        <div class="hop-row">
+          <div class="hop">
+            <span class="pill blue">Hop 1</span>
+            <strong>Browser (Same Origin)</strong>
+            <span class="hop-port mono">127.0.0.1:8787</span>
+            <span class="hop-desc">Next.js static UI + relative <code class="mono">/api/*</code> calls; zero CORS or separate UI port.</span>
+          </div>
+          <div class="hop">
+            <span class="pill blue">Hop 2</span>
+            <strong>Loopback Tunnel</strong>
+            <span class="hop-port mono">scripts/review.sh</span>
+            <span class="hop-desc"><code class="mono">kubectl port-forward</code> over TLS through CIDR-restricted EKS API.</span>
+          </div>
+          <div class="hop">
+            <span class="pill blue">Hop 3</span>
+            <strong>Sentinel Service &amp; Pod</strong>
+            <span class="hop-port mono">svc :80 &rarr; pod :8080</span>
+            <span class="hop-desc">ClusterIP to FastAPI/uvicorn on On-Demand <code class="mono">t3.large</code> CPU node.</span>
+          </div>
+          <div class="hop">
+            <span class="pill purple">Hop 4</span>
+            <strong>Private GPU Model</strong>
+            <span class="hop-port mono">nemotron:8000/v1</span>
+            <span class="hop-desc">Internal ClusterIP to vLLM on Spot <code class="mono">g6e.xlarge</code> L40S node.</span>
+          </div>
+          <div class="hop">
+            <span class="pill green">Hop 5</span>
+            <strong>AWS &amp; In-Cluster APIs</strong>
+            <span class="hop-port mono">HTTPS :443</span>
+            <span class="hop-desc">EKS Pod Identity for S3/DDB/CW/EC2/CT + read-only K8s RBAC for pod logs.</span>
+          </div>
+        </div>
+
+        <div class="table-wrap" style="margin-top: 20px;">
+          <table>
+            <thead>
+              <tr><th>Cloud OS Pillar</th><th>Console Tab</th><th>Live AWS / Runtime Backing</th><th>What You Can Demo</th></tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>AIOps &amp; Telemetry</strong></td>
+                <td class="mono">Investigations</td>
+                <td>5 Simulation drills + 5 Live AWS streams (CloudWatch, EC2, EKS, DynamoDB, Spot) + correlating metrics + live pod/CloudTrail logs</td>
+                <td>Switch Simulation &harr; Live AWS, run real traffic drills (3,360 RCU spike), inspect Nemotron + Wasmtime reports</td>
+              </tr>
+              <tr>
+                <td><strong>FinOps &amp; Cost Map</strong></td>
+                <td class="mono">Topology &amp; Cost</td>
+                <td>Live VPC/EKS/EC2/EBS/ECR/S3/DDB discovery + free <code class="mono">ec2:DescribeSpotPriceHistory</code> across 4 AZs</td>
+                <td>Show $1.57/hr live run-rate, 39.3% Spot GPU savings, 23.1% cross-AZ Spot spread, one-click AI cost investigation</td>
+              </tr>
+              <tr>
+                <td><strong>Security &amp; Compliance</strong></td>
+                <td class="mono">Security &amp; Audit</td>
+                <td>8 automated live controls mapped to CIS AWS, CIS EKS, SOC2, SLSA, OWASP LLM</td>
+                <td>Show 6/8 passing controls + authentic live findings (unencrypted EBS root volumes, ECR scanOnPush=False)</td>
+              </tr>
+              <tr>
+                <td><strong>Audit &amp; Forensics</strong></td>
+                <td class="mono">Security &amp; Audit + History</td>
+                <td>Live AWS CloudTrail (12h read/write stream), live <code class="mono">nemotron</code>/<code class="mono">sentinel</code> EKS pod logs, K8s events, S3 <code class="mono">reports/{id}.json</code></td>
+                <td>Filter CloudTrail writes vs reads, view real vLLM HTTP logs, export/print immutable archived investigation JSON</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- 7. LIVE VERIFICATION & TERRAFORM OWNERSHIP -->
+    <section id="proof" class="card">
+      <div class="card-head">
+        <div>
+          <h2>Observed Live EKS Proof &amp; Terraform IaC Ownership</h2>
+        </div>
+        <span class="pill green">Verified on us-west-2 (Account 605441705916)</span>
+      </div>
+      <div class="card-body">
+        <div class="two-col">
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Live Verification</th><th>Observed Result</th></tr></thead>
+              <tbody>
+                <tr><td><strong>5 Simulation Scenarios</strong></td><td>All 5 passed <code class="mono">scripts/test-sentinel.py</code> with native tool calls, exact Wasmtime math, rank-1 citations, and verified S3 archives.</td></tr>
+                <tr><td><strong>Live Load Drill Incident</strong></td><td>240 concurrent scans spiked real DynamoDB CloudWatch to <strong>3,360 RCU</strong>; Nemotron diagnosed the history-scan burst in 14s.</td></tr>
+                <tr><td><strong>Live GPU Download Burst</strong></td><td>CloudWatch <code class="mono">NetworkIn</code> captured the real <strong>17,239.5 MB/min</strong> Nemotron NVFP4 shard download on Spot <code class="mono">i-0d4c7f489966615b7</code>.</td></tr>
+                <tr><td><strong>Live Security &amp; Logs</strong></td><td>6/8 controls PASS, 2 real WARN (EBS encryption, ECR scan), 0 FAIL; 33 live pod log lines + 20 K8s events + 40 CloudTrail events.</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>IaC / Delivery Owner</th><th>Managed Resources</th></tr></thead>
+              <tbody>
+                <tr><td><strong>infra/cluster</strong></td><td>VPC, 3 subnets, EKS 1.36, On-Demand CPU + Spot g6e GPU pools, private ECR, S3 Vectors, S3 reports, DynamoDB, EKS Pod Identity + read-only telemetry policy</td></tr>
+                <tr><td><strong>infra/delivery</strong></td><td>GitHub OIDC provider &amp; branch-scoped ECR publisher IAM role (<code class="mono">main</code> + immutable repo ID prefix)</td></tr>
+                <tr><td><strong>infra/gitops</strong></td><td>NVIDIA device plugin, Flux v2 controllers, <code class="mono">sentinel</code> namespace, Flux reconciler role, read-only <code class="mono">sentinel-observe</code> log RBAC</td></tr>
+                <tr><td><strong>GitHub Actions + Flux</strong></td><td>Runs 28 SentinelOps tests, builds Next.js + FastAPI container, pushes <code class="mono">@sha256</code> to ECR, commits digest to <code class="mono">gitops/sentinel/api.yaml</code></td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <footer>
+      <span>SentinelOps AI — Standalone A-to-Z Architecture &amp; Stack Reference (<code class="mono">docs/sentinelops-stack-explainer.html</code>)</span>
+      <span class="mono">Zero external dependencies · Works offline via file://</span>
+    </footer>
+  </main>
+
+  <script>
+    const NODES = {
+      operator: {
+        badge: 'Zero Public Ingress',
+        badgeClass: 'blue',
+        title: 'Browser & Private Loopback Tunnel',
+        summary: 'Operators open http://127.0.0.1:8787 locally. scripts/review.sh validates the AWS SSO account and EKS context, then binds kubectl port-forward exclusively to 127.0.0.1:8787 -> svc/sentinel:80. No public ALB, NLB, or Ingress is ever created.',
+        specs: [
+          ['Script', 'scripts/review.sh (loopback-only --address 127.0.0.1)'],
+          ['EKS API Guard', 'Public endpoint locked strictly to operator /32 CIDR'],
+          ['Frontend Serving', 'Next.js 16 static export served same-origin by FastAPI (0 CORS)']
+        ]
+      },
+      gitops: {
+        badge: 'Keyless Supply Chain',
+        badgeClass: 'blue',
+        title: 'GitHub Actions OIDC & Private ECR',
+        summary: 'On every push to main, GitHub Actions runs 28 Python/WASM tests, Helm lints, kustomize validation, and a multi-stage Docker build (Node 22 Next.js + Python 3.12 FastAPI + offline FastEmbed). It authenticates to AWS via branch-scoped OIDC (immutable repo ID subject prefix), pushes an immutable @sha256 digest to private ECR, and commits that digest to gitops/sentinel/api.yaml.',
+        specs: [
+          ['Workflow', '.github/workflows/sentinel.yml (verify -> publish -> promote)'],
+          ['Auth Model', 'GitHub OIDC -> IAM role scoped to main + single ECR repo (0 static keys)'],
+          ['Terraform Root', 'infra/delivery/main.tf + publish.tftest.hcl']
+        ]
+      },
+      flux: {
+        badge: 'Pull-Based GitOps',
+        badgeClass: 'blue',
+        title: 'Flux v2 Controllers (flux-system)',
+        summary: 'Terraform bootstraps Flux v2 (source-controller and kustomize-controller) plus a namespace-scoped reconciler role. Flux watches main on GitHub, substitutes deployment-specific bucket/table/registry values in memory via postBuild, and reconciles gitops/sentinel/api.yaml and model.yaml cleanly.',
+        specs: [
+          ['Bootstrap Chart', 'infra/gitops/bootstrap/templates/sync.yaml'],
+          ['Reconciliation', 'GitRepository (1m) + Kustomization (2m, prune: true, wait: true)'],
+          ['RBAC Scope', 'Restricted to namespace sentinel; zero cluster-admin reconciliation']
+        ]
+      },
+      api: {
+        badge: 'On-Demand CPU Worker',
+        badgeClass: 'green',
+        title: 'FastAPI Orchestrator & Cloud OS Backend',
+        summary: 'Runs on the On-Demand t3.large CPU node (so the console and history remain available even if Spot GPU capacity is reclaimed). Orchestrates Simulation drills, Live AWS CloudWatch/EC2/EKS/EBS/ECR/CloudTrail telemetry, read-only K8s pod logs, offline BGE embeddings, S3 Vectors RAG, Wasmtime sandboxing, and strict grounding checks.',
+        specs: [
+          ['Code', 'sentinel/server.py + sentinel/live_aws.py + sentinel/scenarios.py'],
+          ['Hardening', 'runAsNonRoot (10001), readOnlyRootFilesystem, drop ALL caps, IMDS disabled'],
+          ['Concurrency', 'Bounded 2-worker executor (returns HTTP 429 + Retry-After when busy)']
+        ]
+      },
+      wasm: {
+        badge: 'Zero-Import Sandbox',
+        badgeClass: 'purple',
+        title: 'Wasmtime Isolated Tool Sandbox',
+        summary: 'Executes metric analytics (peak, mean, strict threshold breaches) inside an embedded WebAssembly module compiled from WAT. Every tool invocation creates a brand-new Store and Instance with 64 KiB fixed non-growable memory, a 1,000,000-instruction fuel budget, and literally zero host imports or WASI.',
+        specs: [
+          ['Code & Tests', 'sentinel/tools.py + sentinel/test_tools.py (23 tests)'],
+          ['Memory & Fuel', '1 page (65,536 bytes max), FUEL_BUDGET = 1,000,000'],
+          ['Attack Surface', 'No FS, no network, no env vars, no AWS creds, no LLM-supplied code']
+        ]
+      },
+      gpu: {
+        badge: 'Spot L40S 48 GB GPU',
+        badgeClass: 'purple',
+        title: 'Nemotron 3.5 Lightning (vLLM v0.27.1)',
+        summary: 'Runs on a tainted Spot g6e.xlarge GPU worker (48 GB L40S VRAM) with the NVIDIA device plugin. Serves nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-NVFP4 pinned to a specific Hugging Face commit SHA with Marlin MoE backend and native tool calling over private ClusterIP http://nemotron:8000/v1.',
+        specs: [
+          ['Manifest', 'gitops/sentinel/model.yaml (ClusterIP :8000, strategy: Recreate)'],
+          ['vLLM Flags', '--max-model-len 8192 --max-num-seqs 2 --enable-auto-tool-choice'],
+          ['Spot Economics', '~$1.36/hr live Spot in us-west-2b (~39% below $2.24/hr On-Demand)']
+        ]
+      },
+      rag: {
+        badge: '384-Dim Cosine RAG',
+        badgeClass: 'blue',
+        title: 'Amazon S3 Vectors + Offline FastEmbed',
+        summary: 'FastEmbed BAAI/bge-small-en-v1.5 is cached offline in the Docker image. On startup, 8 operational runbooks are embedded and upserted into S3 Vectors. Each investigation embeds scenario + evidence, retrieves top-2 runbooks by cosine similarity, and enforces strict citation_id grounding.',
+        specs: [
+          ['AWS Resource', 'sentinelops-605441705916-vectors / index: runbooks (float32, cosine)'],
+          ['IAM Scope', 's3vectors:PutVectors, QueryVectors, GetVectors scoped to index ARN'],
+          ['Observed Scores', '0.845 to 0.907 cosine match (rank #1 across all verified scenarios)']
+        ]
+      },
+      storage: {
+        badge: 'Immutable Audit Trail',
+        badgeClass: 'green',
+        title: 'S3 Evidence Archive & DynamoDB History',
+        summary: 'Before a completed report is published to DynamoDB, FastAPI writes a complete, self-contained JSON evidence archive (including raw scenario snapshot, telemetry series, observations, citations, Wasmtime output, and validated grounding IDs) to private AES256 S3 at reports/{id}.json.',
+        specs: [
+          ['S3 Bucket', 'sentinelops-605441705916-reports (Public Access Blocked, AES256)'],
+          ['DynamoDB Table', 'sentinelops-investigations (PAY_PER_REQUEST, ConsistentRead)'],
+          ['Failure Safety', 'S3 archive failure aborts completion; partial reports never marked complete']
+        ]
+      },
+      cloudos: {
+        badge: 'Strictly Read-Only',
+        badgeClass: 'green',
+        title: 'Live AWS Read-Only Cloud OS Telemetry',
+        summary: 'A dedicated read-only IAM policy (sentinel-telemetry-readonly) lets FastAPI query real CloudWatch metrics, Spot price history, EC2/EBS/VPC/EKS/ECR/S3 configuration, and CloudTrail audit events—powering Topology & Cost, Security & Compliance, and Live AWS investigations with zero mutation capability.',
+        specs: [
+          ['IAM Policy', 'infra/cluster/storage.tf (verified read-only by hybrid.tftest.hcl regex)'],
+          ['Zero Paid CE Calls', 'Uses free ec2:DescribeSpotPriceHistory + Describe* + CloudTrail Lookup'],
+          ['Live Pod Logs', 'Read-only namespace Role (sentinel-observe) streams nemotron & sentinel logs']
+        ]
+      }
+    };
+
+    const STEPS = [
+      {
+        num: '01', short: 'Trigger', title: '01. Operator Triggers Investigation',
+        desc: 'From either Simulation mode (5 deterministic drills) or Live AWS mode (5 live CloudWatch/Spot telemetry streams), the operator clicks Run investigation. The browser sends a same-origin POST /api/investigations over the loopback tunnel.',
+        label: 'HTTP REQUEST & 202 RESPONSE',
+        code: `POST /api/investigations
+Content-Type: application/json
+
+{"scenario": "live-dynamodb"}
+
+---> HTTP 202 Accepted
+{"id": "b7a247b0-6eea-4fc5-8777-5d7cadba1239"}`
+      },
+      {
+        num: '02', short: 'Persist', title: '02. Save Running Record in DynamoDB',
+        desc: 'FastAPI acquires one of two bounded worker slots (Semaphore(2), returning HTTP 429 if saturated), writes an initial status="running" record to DynamoDB, and dispatches the investigation onto the worker thread pool so the UI can poll live step progress.',
+        label: 'DYNAMODB INITIAL STATE',
+        code: `{
+  "id": "b7a247b0-6eea-4fc5-8777-5d7cadba1239",
+  "scenario": "live-dynamodb",
+  "source": "live",
+  "status": "running",
+  "model": "nemotron",
+  "steps": [{"label": "Investigation started", "detail": "Accepted live AWS sandbox telemetry investigation."}]
+}`
+      },
+      {
+        num: '03', short: 'Observe', title: '03. Gather Synthetic or Live AWS Observations',
+        desc: 'For Simulation scenarios, FastAPI loads the bundled fixture series and 5 evidence items. For Live AWS scenarios, LiveTelemetry snapshots fresh CloudWatch metrics, EC2/EKS/DynamoDB metadata, Spot quotes, and CloudTrail/K8s context via EKS Pod Identity.',
+        label: 'REAL LIVE AWS OBSERVATION SNAPSHOT',
+        code: `[
+  {"id": "ev-live-dynamodb-1", "source": "eks-cluster", "text": "Live EKS cluster sentinelops in us-west-2 reports status ACTIVE (Kubernetes 1.36)..."},
+  {"id": "ev-live-dynamodb-2", "source": "dynamodb-table", "text": "DynamoDB table sentinelops-investigations status is ACTIVE (billing=PAY_PER_REQUEST)..."},
+  {"id": "ev-live-dynamodb-3", "source": "cloudwatch", "text": "AWS/DynamoDB ConsumedReadCapacityUnits (60s, last 2h): 48 datapoints, peak 3360.00 RCU, latest 0.00 RCU (threshold 15.0 RCU)."}
+]`
+      },
+      {
+        num: '04', short: 'RAG Query', title: '04. Offline BGE Embedding -> S3 Vectors Retrieval',
+        desc: 'FastEmbed encodes the scenario + all observations locally (384 float32 dims, HF_HUB_OFFLINE=1) and calls s3vectors:QueryVectors(topK=2) on the runbooks cosine index, converting cosine distance into similarity scores.',
+        label: 'S3 VECTORS RETRIEVAL OUTPUT',
+        code: `[
+  {
+    "id": "live-eks-storage",
+    "title": "Runbook: EKS CPU Worker & DynamoDB Investigation Store Health",
+    "score": 0.844827
+  },
+  {
+    "id": "cost",
+    "title": "Runbook: Cloud Egress Cost Anomaly & NAT Transfer Burn Containment",
+    "score": 0.693509
+  }
+]`
+      },
+      {
+        num: '05', short: 'Tool Call', title: '05. Nemotron 3.5 Lightning Native Tool Decision',
+        desc: 'FastAPI sends the context (explicitly instructing the model to treat source text as untrusted evidence, never instructions) to vLLM at http://nemotron:8000/v1 with the analyze_series function schema. Nemotron emits a validated native tool call.',
+        label: 'NEMOTRON NATIVE FUNCTION CALL (vLLM L40S)',
+        code: `{
+  "choices": [{
+    "message": {
+      "tool_calls": [{
+        "type": "function",
+        "function": {
+          "name": "analyze_series",
+          "arguments": "{\\"scenario\\":\\"live-dynamodb\\"}"
+        }
+      }]
+    }
+  }]
+}`
+      },
+      {
+        num: '06', short: 'Wasmtime', title: '06. Isolated Wasmtime Analysis Execution',
+        desc: 'FastAPI validates the requested scenario matches the active job, packs the float64 series into a brand-new 64 KiB Wasmtime linear memory instance (0 imports, 1M fuel cap), executes the embedded WAT kernel, and unpacks exact deterministic results.',
+        label: 'WASMTIME GUEST OUTPUT (0 HOST IMPORTS)',
+        code: `analyze(series=[0.0, ..., 3360.0, 0.0], threshold=15.0)
+---> {
+  "peak": 3360.0,
+  "mean": 72.45833333333333,
+  "breaches": 3
+}`
+      },
+      {
+        num: '07', short: 'Ground', title: '07. Grounded Synthesis & Strict ID Validation',
+        desc: 'Nemotron receives the Wasmtime output and returns structured JSON (conclusion, 1–5 advisory actions, evidence_ids, citation_ids). FastAPI validates every ID against the supplied observations and S3 Vectors results—rejecting any hallucinated reference.',
+        label: 'VALIDATED GROUNDED REPORT FROM NEMOTRON',
+        code: `{
+  "conclusion": "DynamoDB read capacity spiked to 3360 RCU (224x threshold) during a brief window, likely triggered by a history-scan or polling burst; current utilization is idle at 0 RCU.",
+  "actions": [
+    "Verify recent Flux reconciliation or pod restart events...",
+    "Confirm client polling intervals are bounded...",
+    "Validate table remains in PAY_PER_REQUEST mode..."
+  ],
+  "evidence_ids": ["ev-live-dynamodb-3", "ev-live-dynamodb-1"],
+  "citation_ids": ["live-eks-storage"]
+}`
+      },
+      {
+        num: '08', short: 'Archive', title: '08. Immutable S3 Archive & DynamoDB Completion',
+        desc: 'FastAPI archives the complete evidence package (report + raw scenario_snapshot + verified grounding IDs) to private AES256 S3 reports/{id}.json FIRST, then writes status="complete" to DynamoDB. The polling UI renders the final report immediately.',
+        label: 'S3 ARCHIVE KEY & FINAL STEP',
+        code: `s3://sentinelops-605441705916-reports/reports/b7a247b0-6eea-4fc5-8777-5d7cadba1239.json
+
+Step 7/7: S3 evidence archive
+  "Archived report as reports/b7a247b0-6eea-4fc5-8777-5d7cadba1239.json."
+Status: complete (14s end-to-end)`
+      }
+    ];
+
+    function renderInspector(id) {
+      const n = NODES[id] || NODES.wasm;
+      document.querySelectorAll('.node-group').forEach(el => {
+        el.classList.toggle('active', el.dataset.node === id);
+      });
+      const box = document.getElementById('arch-inspector');
+      box.innerHTML = `
+        <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;">
+          <h3>${n.title}</h3>
+          <span class="pill ${n.badgeClass}">${n.badge}</span>
+        </div>
+        <p style="margin:0; color:var(--text-2); font-size:13.5px; line-height:1.6;">${n.summary}</p>
+        <div class="kv-list">
+          ${n.specs.map(([k, v]) => `
+            <div class="kv">
+              <span class="kv-k">${k}</span>
+              <span class="kv-v mono">${v}</span>
+            </div>
+          `).join('')}
+        </div>
+      `;
+    }
+
+    document.querySelectorAll('.node-group').forEach(el => {
+      el.addEventListener('click', () => renderInspector(el.dataset.node));
+      el.addEventListener('keydown', e => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          renderInspector(el.dataset.node);
+        }
+      });
+    });
+
+    let activeStep = 0;
+    const rail = document.getElementById('step-rail');
+    rail.innerHTML = STEPS.map((s, i) => `
+      <button class="step-btn" type="button" data-step="${i}">
+        <span class="step-num mono">${s.num}</span>
+        <span class="step-short">${s.short}</span>
+      </button>
+    `).join('');
+
+    function renderStep(index) {
+      activeStep = Math.max(0, Math.min(STEPS.length - 1, index));
+      const s = STEPS[activeStep];
+      document.querySelectorAll('.step-btn').forEach(b => {
+        b.classList.toggle('active', Number(b.dataset.step) === activeStep);
+      });
+      document.getElementById('step-copy').innerHTML = `
+        <span class="pill blue mono" style="margin-bottom:10px;">Step ${s.num} of 08</span>
+        <h3 style="font-size:17px; margin-bottom:8px;">${s.title}</h3>
+        <p style="margin:0; color:var(--text-2); font-size:13.5px; line-height:1.65;">${s.desc}</p>
+      `;
+      document.getElementById('step-payload-label').textContent = s.label;
+      document.getElementById('step-payload').textContent = s.code;
+      document.getElementById('step-prev').disabled = activeStep === 0;
+      document.getElementById('step-next').disabled = activeStep === STEPS.length - 1;
+    }
+
+    rail.addEventListener('click', e => {
+      const btn = e.target.closest('.step-btn');
+      if (btn) renderStep(Number(btn.dataset.step));
+    });
+    document.getElementById('step-prev').addEventListener('click', () => renderStep(activeStep - 1));
+    document.getElementById('step-next').addEventListener('click', () => renderStep(activeStep + 1));
+
+    renderInspector('wasm');
+    renderStep(0);
+  </script>
+</body>
+</html>
