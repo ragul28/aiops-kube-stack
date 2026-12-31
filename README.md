@@ -6,7 +6,6 @@ Investigate five simulated incidents using a private dashboard on EKS. Nemotron 
 - [Deploy, review and remove SentinelOps](docs/sentinelops.md)
 - [Investigation API](docs/sentinel-api.md)
 - [Spec and checks](specs/004-sentinelops/spec.md) and [Live AWS telemetry spec](specs/005-live-aws-telemetry/spec.md)
-
-## Earlier infrastructure exercise
-
-The original [CPU demand estimator](docs/start.md) and [CUDA smoke test](docs/verification.md) remain independent examples. Their [Terraform walkthrough](docs/terraform.md) uses a separate deployment path. Keep their state separate from SentinelOps.
+- [Scaling and Spot replacement](docs/scaling.md)
+- [Investigation queue and recovery](docs/queue.md)
+- [Terraform state and recovery](docs/state.md)

@@ -6,5 +6,5 @@ terraform {
       version = "~> 6.0"
     }
   }
-  backend "local" {}
+  backend "s3" {}
 }

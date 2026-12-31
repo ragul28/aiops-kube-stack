@@ -2,6 +2,9 @@
 """Run synthetic SentinelOps investigations and write the evidence as JSON."""
 
 import argparse
+import base64
+import os
+from pathlib import Path
 import json
 import math
 import statistics
@@ -41,7 +44,13 @@ def request(base_url, path, payload=None, timeout=REQUEST_TIMEOUT):
     method = "GET" if payload is None else "POST"
     body = None if payload is None else json.dumps(payload).encode("utf-8")
     headers = {} if payload is None else {"Content-Type": "application/json"}
-    http_request = Request(base_url + path, data=body, headers=headers, method=method)
+    if urlsplit(base_url).hostname not in {"127.0.0.1", "localhost", "::1"}:
+        raise SmokeFailure("Use a local review tunnel for authenticated checks")
+    credential = Path(os.getenv("STATE_DIR", Path.home()/".local/state/sentinelops")) / "reviewer-password"
+    headers["Authorization"] = "Basic " + base64.b64encode(b"reviewer:" + credential.read_bytes()).decode()
+    http_request = Request(base_url + path, data=body, headers={}, method=method)
+    for key, value in headers.items():
+        http_request.add_unredirected_header(key, value)
     try:
         with urlopen(http_request, timeout=timeout) as response:
             return response.headers.get_content_type(), response.read()

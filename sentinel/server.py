@@ -10,20 +10,29 @@ import logging
 import os
 from pathlib import Path
 import re
-from threading import BoundedSemaphore
 from uuid import UUID, uuid4
 
 import boto3
 from botocore.config import Config
 import httpx
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from fastembed import TextEmbedding
 from pydantic import BaseModel, ConfigDict
 
+from sentinel.jobs import (
+    HEARTBEAT_SECONDS,
+    HISTORY_LIMIT,
+    POLL_SECONDS,
+    InvestigationStore,
+    JobWriteError,
+    LeaseLost,
+    json_text,
+)
 from sentinel.live_aws import LiveTelemetry
 from sentinel.scenarios import EVIDENCE, RUNBOOKS, SCENARIOS
+from sentinel.access import protect
 from sentinel.tools import analyze
 
 LOGGER = logging.getLogger(__name__)
@@ -37,10 +46,6 @@ ANALYSIS_TOOL = "analyze_series"
 
 def utc_now():
     return datetime.now(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")
-
-
-def json_text(value):
-    return json.dumps(value, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
 
 
 @dataclass(frozen=True)
@@ -68,7 +73,7 @@ class Settings:
         )
 
 
-class Storage:
+class Storage(InvestigationStore):
     def __init__(self, settings):
         self.settings = settings
         config = Config(connect_timeout=3, read_timeout=8, retries={"mode": "standard", "total_max_attempts": 3})
@@ -114,35 +119,10 @@ class Storage:
             for item in response["vectors"]
         ]
 
-    def save(self, report):
-        self.dynamo.put_item(
-            TableName=self.settings.table,
-            Item={
-                "id": {"S": report["id"]},
-                "created": {"S": report["created"]},
-                "status": {"S": report["status"]},
-                "report": {"S": json_text(report)},
-            },
-        )
-
-    def get(self, report_id):
-        response = self.dynamo.get_item(
-            TableName=self.settings.table, Key={"id": {"S": report_id}}, ConsistentRead=True
-        )
-        item = response.get("Item")
-        return json.loads(item["report"]["S"]) if item else None
-
-    def history(self):
-        reports = []
-        scan = self.dynamo.get_paginator("scan")
-        for page in scan.paginate(TableName=self.settings.table, ConsistentRead=True):
-            reports.extend(json.loads(item["report"]["S"]) for item in page["Items"])
-        return sorted(reports, key=lambda report: (report["created"], report["id"]), reverse=True)
-
-    def archive(self, report, scenario, grounding):
+    def archive(self, report, scenario, grounding, key):
         self.s3.put_object(
             Bucket=self.settings.report_bucket,
-            Key=f'reports/{report["id"]}.json',
+            Key=key,
             Body=json_text({**report, "scenario_snapshot": scenario, "grounding": grounding}).encode("utf-8"),
             ContentType="application/json",
         )
@@ -351,11 +331,13 @@ def add_step(report, label, detail):
     report["steps"].append({"label": label, "detail": detail, "at": utc_now()})
 
 
-def investigate(storage, model, report, scenario, live_evidence=None):
-    is_live = scenario.get("source") == "live" or live_evidence is not None
+def investigate(storage, model, job):
+    report, scenario, evidence = job.report, job.scenario, job.evidence
+    if job.lease.attempt > 1:
+        add_step(report, "Investigation resumed", "Restarted analysis after the previous worker lease expired.")
+    is_live = report["source"] == "live"
     stage = "Live AWS observations" if is_live else "Synthetic observations"
     try:
-        evidence = live_evidence if live_evidence is not None else EVIDENCE[scenario["id"]]
         if not evidence:
             raise ValueError("No observations were provided.")
         report["evidence"] = evidence
@@ -365,7 +347,7 @@ def investigate(storage, model, report, scenario, live_evidence=None):
             else f"Loaded {len(evidence)} observations for {scenario['service']}."
         )
         add_step(report, stage, detail)
-        storage.save(report)
+        storage.save(report, job.lease)
 
         stage = "S3 Vectors retrieval"
         citations = storage.search(scenario, evidence)
@@ -373,19 +355,19 @@ def investigate(storage, model, report, scenario, live_evidence=None):
             raise ValueError("The vector index returned no runbooks.")
         report["citations"] = citations
         add_step(report, stage, f"Retrieved {len(citations)} runbooks by cosine similarity.")
-        storage.save(report)
+        storage.save(report, job.lease)
 
         stage = "Nemotron tool decision"
         messages = investigation_messages(scenario, evidence, citations)
         protocol = model.choose_analysis(messages, scenario["id"])
         add_step(report, stage, f"{model.name} requested {ANALYSIS_TOOL} ({protocol} tool call).")
-        storage.save(report)
+        storage.save(report, job.lease)
 
         stage = "WebAssembly analysis"
         analysis = analyze(scenario["series"], scenario["threshold"])
         report["analysis"] = analysis
         add_step(report, stage, f"Calculated peak, mean and breaches across {len(scenario['series'])} samples.")
-        storage.save(report)
+        storage.save(report, job.lease)
 
         stage = "Nemotron report"
         summary = model.summarize(messages, evidence, citations, analysis)
@@ -401,19 +383,25 @@ def investigate(storage, model, report, scenario, live_evidence=None):
             "status": "complete",
             "error": "",
         }
-        add_step(completed, stage, f'Archived report as reports/{report["id"]}.json.')
-        storage.archive(completed, scenario, grounding)
-        stage = "DynamoDB report update"
-        storage.save(completed)
-    except Exception:
+        add_step(completed, stage, f"Archived report as {job.lease.archive_key}.")
+        storage.renew(job.lease)
+        storage.archive(completed, scenario, grounding, job.lease.archive_key)
+        storage.save(completed, job.lease)
+    except (LeaseLost, JobWriteError):
+        raise
+    except Exception as error:
+        transient = isinstance(error, httpx.TransportError) or (
+            isinstance(error, httpx.HTTPStatusError) and error.response.status_code in (408, 429, 500, 502, 503, 504)
+        )
+        if transient and stage.startswith("Nemotron ") and job.lease.attempt < 3:
+            # Stop heartbeating. The queue waits for both expiry and model readiness.
+            LOGGER.warning("Deferring %s after inference interruption", report["id"])
+            return
         LOGGER.exception("Investigation %s failed during %s", report["id"], stage)
         report["status"] = "failed"
         report["error"] = f"{stage} failed. Check the SentinelOps service logs."
         add_step(report, stage, report["error"])
-        try:
-            storage.save(report)
-        except Exception:
-            LOGGER.exception("Could not persist failure for investigation %s", report["id"])
+        storage.save(report, job.lease)
 
 
 class InvestigationRequest(BaseModel):
@@ -431,8 +419,9 @@ def create_app(settings=None, storage=None, model=None, telemetry=None):
         state.telemetry = telemetry
         state.model = model if model is not None else Nemotron(settings)
         state.ready = False
-        state.slots = BoundedSemaphore(MAX_JOBS)
-        state.workers = ThreadPoolExecutor(max_workers=MAX_JOBS, thread_name_prefix="investigation")
+        workers = ThreadPoolExecutor(max_workers=MAX_JOBS, thread_name_prefix="investigation")
+        active = set()
+        stopping = asyncio.Event()
 
         async def monitor_dependencies():
             indexed = False
@@ -454,17 +443,62 @@ def create_app(settings=None, storage=None, model=None, telemetry=None):
                 state.ready = indexed and await asyncio.to_thread(state.model.ready)
                 await asyncio.sleep(5)
 
+        async def renew_lease(job):
+            while True:
+                await asyncio.sleep(HEARTBEAT_SECONDS)
+                try:
+                    await asyncio.to_thread(state.storage.renew, job.lease)
+                except LeaseLost:
+                    return
+                except JobWriteError:
+                    LOGGER.warning("Could not renew investigation %s", job.lease.report_id)
+
+        async def run_job(job):
+            heartbeat = asyncio.create_task(renew_lease(job))
+            try:
+                await asyncio.get_running_loop().run_in_executor(workers, investigate, state.storage, state.model, job)
+            except LeaseLost:
+                LOGGER.info("Worker lost lease for investigation %s", job.lease.report_id)
+            except Exception:
+                LOGGER.exception("Worker paused investigation %s for lease recovery", job.lease.report_id)
+            finally:
+                heartbeat.cancel()
+                await asyncio.gather(heartbeat, return_exceptions=True)
+
+        async def poll_queue():
+            while not stopping.is_set():
+                capacity = MAX_JOBS - len(active)
+                if state.ready and capacity:
+                    try:
+                        for report_id in await asyncio.to_thread(state.storage.due, capacity):
+                            job = await asyncio.to_thread(state.storage.claim, report_id)
+                            if job is None:
+                                continue
+                            task = asyncio.create_task(run_job(job))
+                            active.add(task)
+                            task.add_done_callback(active.discard)
+                            capacity -= 1
+                            if capacity == 0 or stopping.is_set():
+                                break
+                    except Exception:
+                        LOGGER.exception("Could not poll the investigation queue")
+                await asyncio.sleep(POLL_SECONDS)
+
         monitor = asyncio.create_task(monitor_dependencies())
+        poller = asyncio.create_task(poll_queue())
         try:
             yield
         finally:
             state.ready = False
+            stopping.set()
             monitor.cancel()
             try:
                 await monitor
             except asyncio.CancelledError:
                 pass
-            await asyncio.to_thread(state.workers.shutdown)
+            await poller
+            await asyncio.gather(*active)
+            await asyncio.to_thread(workers.shutdown)
             state.model.close()
 
     app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
@@ -551,7 +585,7 @@ def create_app(settings=None, storage=None, model=None, telemetry=None):
     @app.post("/api/investigations", status_code=202)
     def start(request: InvestigationRequest):
         scenario = SCENARIOS_BY_ID.get(request.scenario)
-        live_evidence = None
+        evidence = EVIDENCE.get(request.scenario)
         source = "simulation"
         if scenario is None and request.scenario.startswith("live-"):
             try:
@@ -563,15 +597,13 @@ def create_app(settings=None, storage=None, model=None, telemetry=None):
                 raise HTTPException(503, "Live AWS telemetry is unavailable.") from None
             if snapshot is None:
                 raise HTTPException(404, "Unknown live AWS scenario.")
-            scenario, live_evidence = snapshot
+            scenario, evidence = snapshot
             source = "live"
         if scenario is None:
             raise HTTPException(404, "Unknown scenario.")
         state = app.state
         if not state.ready:
             raise HTTPException(503, "SentinelOps is waiting for its dependencies.")
-        if not state.slots.acquire(blocking=False):
-            raise HTTPException(429, "The investigation workers are busy.", headers={"Retry-After": "5"})
         report = {
             "id": str(uuid4()),
             "scenario": scenario["id"],
@@ -588,20 +620,17 @@ def create_app(settings=None, storage=None, model=None, telemetry=None):
         )
         add_step(report, "Investigation started", accepted_msg)
         try:
-            state.storage.save(report)
-            future = state.workers.submit(investigate, state.storage, state.model, report, scenario, live_evidence)
+            state.storage.enqueue(report, scenario, evidence)
         except Exception:
-            state.slots.release()
-            LOGGER.exception("Could not start an investigation")
-            raise HTTPException(503, "Could not start the investigation.") from None
-        future.add_done_callback(lambda _: state.slots.release())
+            LOGGER.exception("Could not enqueue an investigation")
+            raise HTTPException(503, "Could not queue the investigation.") from None
         return {"id": report["id"]}
 
     @app.get("/api/investigations")
-    def list_reports():
+    def list_reports(limit: int = Query(default=HISTORY_LIMIT, ge=1, le=HISTORY_LIMIT)):
         report_storage = get_storage()
         try:
-            return report_storage.history()
+            return report_storage.history(limit)
         except Exception:
             LOGGER.exception("Could not read the investigation history")
             raise HTTPException(503, "Report history is unavailable.") from None
@@ -626,3 +655,4 @@ def create_app(settings=None, storage=None, model=None, telemetry=None):
 
 
 app = create_app()
+protect(app)

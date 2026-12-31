@@ -1,7 +1,4 @@
 *
-!serve.py
-!train.py
-!test_demo.py
 !sentinel/
 !sentinel/**
 sentinel/**/__pycache__/

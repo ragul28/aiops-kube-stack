@@ -15,7 +15,7 @@ The private dashboard serves at `/` from the SentinelOps application container o
 | GET | `/api/cloud/security` | Automated read-only AWS & runtime security/compliance controls plus recent CloudTrail audit events |
 | GET | `/api/cloud/logs` | Unified live stream of CloudTrail audit events, namespace-scoped EKS pod logs (`sentinel`, `nemotron`), and Kubernetes events |
 
-Poll the report after submission. Running and failed reports can omit fields reached later in the investigation. The service accepts two concurrent investigations per application process and returns HTTP 429 with a retry interval when both workers are busy. An unready dependency returns HTTP 503 for new submissions.
+Poll the report after submission. Running and failed reports can omit fields reached later in the investigation. Each replica processes up to two durable jobs concurrently. See [queue recovery and history](queue.md). All routes except GET /live require reviewer credentials. An unready dependency returns HTTP 503 for new submissions.
 
 ## Runtime configuration
 

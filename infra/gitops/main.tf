@@ -35,7 +35,7 @@ resource "helm_release" "nvidia" {
   version    = "0.20.2"
   atomic     = true
   values = [yamlencode({
-    nodeSelector = { "eks.amazonaws.com/nodegroup" = "gpu" }
+    nodeSelector = { "node.kubernetes.io/instance-type" = "g6e.xlarge" }
     affinity     = null
   })]
 }
@@ -67,7 +67,7 @@ resource "helm_release" "sync" {
     settings   = var.settings
     revision   = sha256(join("", [for f in sort(tolist(fileset("${path.module}/bootstrap/templates", "**"))) : filesha256("${path.module}/bootstrap/templates/${f}")]))
   })]
-  depends_on = [helm_release.flux, helm_release.nvidia]
+  depends_on = [helm_release.flux, helm_release.nvidia, helm_release.metrics_server]
   lifecycle {
     precondition {
       condition     = startswith(var.settings.registry, "${split(":", var.context)[4]}.dkr.ecr.${split(":", var.context)[3]}.amazonaws.com/") && split(":", var.context)[3] == var.settings.region

@@ -8,11 +8,11 @@ import sys
 
 
 def aws(region, service, command, *args):
-    env = dict(os.environ, AWS_PROFILE="sandbox", AWS_RETRY_MODE="standard")
+    env = dict(os.environ, AWS_PROFILE=os.getenv("DEPLOY_PROFILE", "sandbox-admin"), AWS_RETRY_MODE="standard")
     for key in ("AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN"):
         env.pop(key, None)
     result = subprocess.run(
-        ["aws", "--profile", "sandbox", "--region", region, "--output", "json",
+        ["aws", "--profile", env["AWS_PROFILE"], "--region", region, "--output", "json",
          "--no-cli-pager", service, command, *args], capture_output=True, text=True, env=env)
     if result.returncode:
         raise RuntimeError(result.stderr.strip())

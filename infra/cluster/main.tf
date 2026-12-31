@@ -21,7 +21,7 @@ variable "operator_cidr" {
 
 variable "name" {
   type    = string
-  default = "demand-sandbox"
+  default = "sentinelops"
   validation {
     condition     = can(regex("^[a-z][a-z0-9-]{2,39}$", var.name))
     error_message = "Use 3 to 40 lowercase letters, digits or hyphens, starting with a letter."
@@ -30,7 +30,7 @@ variable "name" {
 
 variable "sentinel" {
   type    = bool
-  default = false
+  default = true
 }
 
 variable "gpu" {
@@ -88,7 +88,8 @@ resource "aws_route_table_association" "nodes" {
 resource "aws_ecr_repository" "app" {
   name                 = var.name
   image_tag_mutability = "IMMUTABLE"
-  force_delete         = false
+  image_scanning_configuration { scan_on_push = true }
+  force_delete = false
 }
 
 resource "aws_iam_role" "service" {
@@ -139,36 +140,10 @@ resource "aws_eks_addon" "network" {
   addon_name   = each.key
 }
 
-resource "aws_eks_node_group" "pool" {
-  for_each        = var.gpu ? toset(["cpu", "gpu"]) : toset(["cpu"])
-  cluster_name    = aws_eks_cluster.main.name
-  node_group_name = each.key
-  node_role_arn   = aws_iam_role.service["node"].arn
-  subnet_ids      = aws_subnet.nodes[*].id
-  capacity_type   = each.key == "gpu" ? "SPOT" : "ON_DEMAND"
-  instance_types  = each.key == "gpu" ? (var.sentinel ? ["g6e.2xlarge", "g6e.xlarge"] : ["g4dn.xlarge", "g6.xlarge", "g5.xlarge"]) : (var.sentinel ? ["t3.large"] : ["t3.medium"])
-  ami_type        = each.key == "gpu" ? "AL2023_x86_64_NVIDIA" : "AL2023_x86_64_STANDARD"
-  disk_size       = each.key == "gpu" ? (var.sentinel ? 160 : 50) : (var.sentinel ? 40 : 20)
-  scaling_config {
-    min_size     = each.key == "gpu" ? 0 : 1
-    desired_size = 1
-    max_size     = 1
-  }
-  dynamic "taint" {
-    for_each = each.key == "gpu" ? [1] : []
-    content {
-      key    = "nvidia.com/gpu"
-      value  = "true"
-      effect = "NO_SCHEDULE"
-    }
-  }
-  depends_on = [aws_eks_addon.network]
-}
-
 resource "aws_eks_addon" "dns" {
   cluster_name = aws_eks_cluster.main.name
   addon_name   = "coredns"
-  depends_on   = [aws_eks_node_group.pool["cpu"]]
+  depends_on   = [aws_eks_node_group.secure]
 }
 
 output "cluster" { value = aws_eks_cluster.main.name }

@@ -2,7 +2,7 @@
 
 The private console presents five synthetic incidents in **Simulation** mode and read-only CloudWatch, EC2, EKS and DynamoDB telemetry from the live AWS sandbox cluster in **Live AWS** mode. Select a scenario, inspect the threshold and timeline, and choose **Run investigation**. The API embeds the evidence, queries S3 Vectors and asks Nemotron to call the analysis tool. A WebAssembly instance computes peak, mean and breaches with no host imports. The server validates the model response against supplied evidence and runbook identifiers. DynamoDB retains progress and S3 stores the completed evidence record. See the [architecture and UI design](architecture.md).
 
-Use `bash scripts/review.sh` with the deployment profile and state directory to open the private port forward. Open [the console](http://127.0.0.1:8787/) while it runs. The API exposes liveness at /live and combined model and index readiness at /health. Keep this unauthenticated sandbox on loopback.
+Use `bash scripts/review.sh` with the deployment profile and state directory to open the private port forward. Open [the console](http://127.0.0.1:8787/) while it runs. The API exposes liveness at /live and combined model and index readiness at /health. Use the reviewer account on loopback only. Run `bash scripts/reviewer.sh copy` on macOS and paste the password at the browser prompt.
 
 ## Ownership and data flow
 
@@ -14,11 +14,15 @@ Use `bash scripts/review.sh` with the deployment profile and state directory to 
 | GitHub Actions | Build and test the application, publish the tested image with short-lived AWS access, commit its immutable digest to main |
 | Flux | Reconcile the API, model, service account and ClusterIP services from `gitops/sentinel`. Substitute deployment-specific resource names in memory. |
 
-The GPU worker is a Spot g6e.xlarge or g6e.2xlarge. The model server uses [Nemotron 3.5 Lightning NVFP4](https://huggingface.co/nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-NVFP4) at a pinned revision. The 8,192 token limit and two sequences are sandbox settings. The CPU node hosts the application, retrieval and coordination. The sandbox runs a fixed analytical kernel with 64 KiB of memory and a fuel limit. It exposes no filesystem, networking, shell or AWS credentials to model calls. The application uses a separate IAM role for its own storage. See the [API guide](sentinel-api.md).
+The GPU worker is a Spot g6e.xlarge with one L40S. The model server uses [Nemotron 3.5 Lightning NVFP4](https://huggingface.co/nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-NVFP4) at a pinned revision. The 8,192 token limit and two sequences are sandbox settings. The CPU node hosts the application, retrieval and coordination. The sandbox runs a fixed analytical kernel with 64 KiB of memory and a fuel limit. It exposes no filesystem, networking, shell or AWS credentials to model calls. The application uses a separate IAM role for its own storage. See the [API guide](sentinel-api.md).
+
+## Hardening
+
+Follow [remote state setup](state.md) before initialization. See [autoscaling](scaling.md) and [queue recovery](queue.md). Create the reviewer secret with `bash scripts/reviewer.sh init` immediately after the GitOps bootstrap creates the sentinel namespace. The API waits for this credential. Keep the private operator file outside the checkout. Rotate the secret and restart the API if it is disclosed. Use a secure identity proxy before allowing shared access.
 
 ## Reproduce from a clean checkout
 
-Use Bash, Terraform 1.14.4, AWS CLI v2, gh, kubectl, Helm and jq. Authenticate the intended sandbox-admin SSO profile and repository. The region needs three standard availability zones, four or eight G/VT Spot vCPUs and available L40S capacity. Verify costs and quota before applying. This configuration runs continuously and incurs EKS, EC2, disk, IPv4, storage and network charges.
+Use Bash, Terraform 1.14.4, AWS CLI v2, gh, kubectl, Helm and jq. Authenticate the intended sandbox-admin SSO profile and repository. The region needs three standard availability zones, eight G/VT Spot vCPUs for two workers and available L40S capacity. Verify costs and quota before applying. This configuration runs continuously and incurs EKS, EC2, disk, IPv4, storage and network charges.
 
 Keep state outside the checkout on an encrypted disk. The state directory, AWS account and operator IPv4 address below are examples. Substitute your own values and use the same directory for every apply and destroy. Run one Terraform operation at a time per root. Do not reuse a working directory initialized for the older demo.
 
@@ -27,7 +31,7 @@ set -euo pipefail
 export EXPECTED_ACCOUNT=123456789012 OPERATOR_CIDR=192.0.2.1/32
 export AWS_REGION=us-west-2 DEPLOY_PROFILE=sandbox-admin
 source scripts/sentinel-env.sh
-sentinel_init
+sentinel_init --new
 make check check-infra
 terraform -chdir=infra/cluster plan -out="$STATE_DIR/infra.tfplan"
 terraform -chdir=infra/cluster apply "$STATE_DIR/infra.tfplan"
@@ -48,6 +52,7 @@ Confirm that verification, publication and promotion succeeded. Then run the fol
 git pull --ff-only
 terraform -chdir=infra/gitops plan -out="$STATE_DIR/sync.tfplan"
 terraform -chdir=infra/gitops apply "$STATE_DIR/sync.tfplan"
+bash scripts/reviewer.sh init
 kubectl -n flux-system get gitrepositories,kustomizations
 kubectl -n sentinel get deployments,pods,services
 kubectl -n sentinel rollout status deployment/nemotron --timeout=30m

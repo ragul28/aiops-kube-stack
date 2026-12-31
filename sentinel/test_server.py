@@ -1,18 +1,22 @@
+from concurrent.futures import ThreadPoolExecutor
+from copy import deepcopy
 import json
 from math import sqrt
 import re
-from threading import Event
+from threading import Event, Lock
 from time import monotonic, sleep
 import unittest
 from unittest.mock import Mock, patch
 from zlib import crc32
 
+from botocore.exceptions import ClientError
 from fastapi.testclient import TestClient
 import httpx
 
+from sentinel.jobs import HISTORY_INDEX, LEASE_MS, QUEUE_INDEX, LeaseLost
 from sentinel.live_aws import LiveTelemetry
 from sentinel.scenarios import EVIDENCE, RUNBOOKS, SCENARIOS
-from sentinel.server import DIMENSIONS, Nemotron, Settings, Storage, create_app
+from sentinel.server import DIMENSIONS, Nemotron, Settings, Storage, create_app, investigate
 
 
 SETTINGS = Settings(
@@ -28,16 +32,76 @@ class InvestigationTests(unittest.TestCase):
         self.items = {}
         self.index = []
         self.model_requests = []
+        lock = Lock()
+        self.enterContext(patch("sentinel.server.POLL_SECONDS", 0.02))
 
-        def put_item(TableName, Item):
-            self.items[Item["id"]["S"]] = Item
+        def condition_failed():
+            return ClientError({"Error": {"Code": "ConditionalCheckFailedException"}}, "UpdateItem")
+
+        def put_item(TableName, Item, ConditionExpression):
+            with lock:
+                report_id = Item["id"]["S"]
+                if report_id in self.items:
+                    raise condition_failed()
+                self.items[report_id] = deepcopy(Item)
 
         def get_item(TableName, Key, ConsistentRead):
-            return {"Item": self.items.get(Key["id"]["S"])}
+            with lock:
+                return {"Item": deepcopy(self.items.get(Key["id"]["S"]))}
 
-        def paginate(**_):
-            items = list(self.items.values())
-            return [{"Items": items[:1]}, {"Items": items[1:]}]
+        def query(IndexName, ExpressionAttributeValues, Limit, ExclusiveStartKey=None, **_):
+            with lock:
+                if IndexName == QUEUE_INDEX:
+                    due = [
+                        item for item in self.items.values()
+                        if "queue_partition" in item
+                        and int(item["available_at"]["N"]) <= int(ExpressionAttributeValues[":now"]["N"])
+                    ]
+                    due.sort(key=lambda item: int(item["available_at"]["N"]))
+                    return {"Items": [{"id": item["id"]} for item in due[:Limit]]}
+                self.assertEqual(IndexName, HISTORY_INDEX)
+                reports = sorted(
+                    (item for item in self.items.values() if "history_order" in item),
+                    key=lambda item: item["history_order"]["S"],
+                    reverse=True,
+                )
+                if ExclusiveStartKey:
+                    reports = [
+                        item for item in reports
+                        if item["history_order"]["S"] < ExclusiveStartKey["history_order"]["S"]
+                    ]
+                page_length = min(Limit, 2)
+                page = {"Items": [{"report": item["report"]} for item in reports[:page_length]]}
+                if len(reports) > page_length:
+                    page["LastEvaluatedKey"] = {"history_order": reports[page_length - 1]["history_order"]}
+                return page
+
+        def update_item(Key, ConditionExpression, UpdateExpression, ExpressionAttributeValues, **_):
+            with lock:
+                item = self.items[Key["id"]["S"]]
+                values = ExpressionAttributeValues
+                available = int(item.get("available_at", {"N": "0"})["N"])
+                now = int(values[":now"]["N"])
+                if ConditionExpression.startswith("queue_partition"):
+                    if "queue_partition" not in item or available > now:
+                        raise condition_failed()
+                    attempt = int(item.get("job_attempt", {"N": "0"})["N"]) + 1
+                    item.update(
+                        lease_token=values[":token"],
+                        available_at=values[":expires"],
+                        job_attempt={"N": str(attempt)},
+                    )
+                    return {"Attributes": deepcopy(item)}
+                if item.get("lease_token") != values[":token"] or available <= now:
+                    raise condition_failed()
+                if ":expires" in values:
+                    item["available_at"] = values[":expires"]
+                if ":report" in values:
+                    item.update(report=values[":report"], status=values[":status"])
+                if "REMOVE" in UpdateExpression:
+                    for field in ("queue_partition", "available_at", "lease_token", "job_input"):
+                        del item[field]
+                return {}
 
         def put_vectors(vectorBucketName, indexName, vectors):
             self.index = vectors
@@ -64,7 +128,8 @@ class InvestigationTests(unittest.TestCase):
 
         self.dynamo.put_item.side_effect = put_item
         self.dynamo.get_item.side_effect = get_item
-        self.dynamo.get_paginator.return_value.paginate.side_effect = paginate
+        self.dynamo.query.side_effect = query
+        self.dynamo.update_item.side_effect = update_item
         self.vectors.put_vectors.side_effect = put_vectors
         self.vectors.query_vectors.side_effect = query_vectors
         clients = {"dynamodb": self.dynamo, "s3vectors": self.vectors, "s3": self.s3}
@@ -169,6 +234,10 @@ class InvestigationTests(unittest.TestCase):
         self.assertTrue(query["returnDistance"])
         self.assertEqual(len(self.model_requests), 2 * len(SCENARIOS))
         self.assertEqual([report["id"] for report in client.get("/api/investigations").json()], report_ids[::-1])
+        limited = client.get("/api/investigations?limit=2").json()
+        self.assertEqual([report["id"] for report in limited], list(reversed(report_ids[-2:])))
+        self.assertEqual(client.get("/api/investigations?limit=51").status_code, 422)
+        self.dynamo.scan.assert_not_called()
         self.assertEqual(client.post("/api/investigations", json={"scenario": "unknown"}).status_code, 404)
         self.assertEqual(client.get("/api/investigations/not-a-uuid").status_code, 404)
 
@@ -182,7 +251,7 @@ class InvestigationTests(unittest.TestCase):
         self.assertTrue(any("structured tool call" in step["detail"] for step in report["steps"]))
         self.s3.put_object.assert_not_called()
 
-    def test_running_reports_are_pollable_and_job_count_is_bounded(self):
+    def test_jobs_queue_when_workers_are_busy(self):
         release = Event()
 
         def inference(request):
@@ -193,12 +262,15 @@ class InvestigationTests(unittest.TestCase):
         client = self.serve(inference)
         try:
             report_ids = [self.start(client, scenario) for scenario in ("batch", "api")]
+            self.until(lambda: all("lease_token" in self.items[report_id] for report_id in report_ids))
             for report_id in report_ids:
                 self.assertEqual(client.get(f"/api/investigations/{report_id}").json()["status"], "running")
-            self.assertEqual(client.post("/api/investigations", json={"scenario": "infra"}).status_code, 429)
+            queued = self.start(client, "infra")
+            self.assertEqual(client.get(f"/api/investigations/{queued}").json()["status"], "running")
+            self.assertNotIn("lease_token", self.items[queued])
         finally:
             release.set()
-        for report_id in report_ids:
+        for report_id in [*report_ids, queued]:
             self.assertEqual(self.finish(client, report_id)["status"], "complete")
 
     def test_archive_failure_does_not_publish_a_complete_report(self):
@@ -209,6 +281,59 @@ class InvestigationTests(unittest.TestCase):
         self.assertEqual(report["status"], "failed")
         self.assertIn("S3 evidence archive", report["error"])
         self.assertNotIn("conclusion", report)
+
+    def test_expired_job_is_recovered_and_the_old_worker_is_fenced(self):
+        scenario = SCENARIOS[0]
+        report = {
+            "id": "a0000000-0000-4000-8000-000000000001",
+            "scenario": scenario["id"],
+            "source": "simulation",
+            "created": "2026-12-31T00:00:00.000Z",
+            "status": "running",
+            "steps": [{"label": "Investigation started", "detail": "Accepted.", "at": "2026-12-31T00:00:00.000Z"}],
+            "model": "nemotron",
+        }
+        report_id = report["id"]
+        with patch("sentinel.jobs.now_ms", return_value=1000) as clock:
+            self.storage.enqueue(report, scenario, EVIDENCE[scenario["id"]])
+            with ThreadPoolExecutor(max_workers=2) as workers:
+                claims = list(workers.map(self.storage.claim, [report_id, report_id]))
+            active = [job for job in claims if job is not None]
+            self.assertEqual(len(active), 1)
+            first = active[0]
+            self.assertEqual(first.lease.attempt, 1)
+            self.storage.index_runbooks()
+            interrupted = Mock()
+            interrupted.choose_analysis.side_effect = httpx.ConnectError("GPU worker unavailable")
+            with self.assertLogs("sentinel.server", "WARNING"):
+                investigate(self.storage, interrupted, first)
+            self.assertEqual(self.storage.get(report_id)["status"], "running")
+            self.storage.save({**report, "steps": [*report["steps"], {"label": "Old progress"}]}, first.lease)
+
+            clock.return_value += LEASE_MS // 2
+            self.storage.renew(first.lease)
+            clock.return_value += LEASE_MS // 2
+            self.assertEqual(self.storage.due(2), [])
+            self.assertIsNone(self.storage.claim(report_id))
+
+            clock.return_value += LEASE_MS // 2
+            self.assertEqual(self.storage.due(2), [report_id])
+            with self.assertRaises(LeaseLost):
+                self.storage.save(report, first.lease)
+            with patch.dict(EVIDENCE, {scenario["id"]: []}):
+                client = self.serve()
+                recovered = self.finish(client, report_id)
+            self.assertEqual(recovered["status"], "complete")
+            self.assertEqual(recovered["evidence"], EVIDENCE[scenario["id"]])
+            self.assertEqual(recovered["steps"][1]["label"], "Investigation resumed")
+            self.assertNotIn("Old progress", [step["label"] for step in recovered["steps"]])
+            archive = self.s3.put_object.call_args.kwargs
+            self.assertRegex(archive["Key"], rf"^reports/{report_id}/[a-f0-9-]+\.json$")
+            self.assertEqual(json.loads(archive["Body"])["scenario_snapshot"], scenario)
+            self.assertEqual(self.storage.due(2), [])
+            with self.assertRaises(LeaseLost):
+                self.storage.save({**report, "status": "failed"}, first.lease)
+            self.assertEqual(self.storage.get(report_id), recovered)
 
     def test_live_aws_telemetry_mode_collects_and_investigates_end_to_end(self):
         ec2 = Mock()

@@ -21,7 +21,6 @@ kind: Deployment
 metadata:
   name: sentinel
 spec:
-  replicas: 1
   selector:
     matchLabels:
       app: sentinel
@@ -32,8 +31,13 @@ spec:
     spec:
       serviceAccountName: sentinel
       automountServiceAccountToken: true
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector: {matchLabels: {app: sentinel}}
       nodeSelector:
-        eks.amazonaws.com/nodegroup: cpu
+        workload: cpu
       securityContext:
         runAsNonRoot: true
         seccompProfile: {type: RuntimeDefault}
@@ -50,6 +54,9 @@ spec:
             requests: {cpu: 200m, memory: 256Mi}
             limits: {cpu: "1", memory: 1Gi}
           env:
+            - name: SENTINEL_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: reviewer, key: password}
             - {name: AWS_REGION, value: "${region}"}
             - {name: AWS_EC2_METADATA_DISABLED, value: "true"}
             - {name: VECTOR_BUCKET, value: "${vector_bucket}"}

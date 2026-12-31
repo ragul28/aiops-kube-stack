@@ -1,0 +1,11 @@
+# Investigation queue and history
+
+`POST /api/investigations` returns `202` and a report ID after DynamoDB accepts both the report and its investigation inputs. The report uses `running` while queued and during execution, so existing clients can keep polling `GET /api/investigations/{id}` until `complete` or `failed`. Each ready API pod runs up to two investigations concurrently. New submissions can wait in DynamoDB when those workers are busy.
+
+The `investigation-queue` index orders eligible jobs by their availability time. Workers claim jobs with conditional updates to the base table and renew their 60-second leases every 15 seconds. After lease expiry, another worker can repeat the analysis with the stored input snapshot. If model transport fails or a retryable HTTP response persists, the API lets the lease expire and waits for a healthy model before retrying. The third failed inference attempt ends the job. Lease tokens fence report updates, including final writes. The first attempt writes evidence to `reports/{id}.json`. A recovered attempt writes to `reports/{id}/{attempt-token}.json` so each attempt owns its archive. The completed report's archive step gives the matching S3 key.
+
+`GET /api/investigations` returns up to 50 recent reports, sorted by creation time and ID in descending order. Use `?limit=10` for a smaller list. The `investigation-history` index is eventually consistent. The report-by-ID route reads the base table consistently and can be polled immediately after submission.
+
+Before activating the API release, wait for both DynamoDB indexes to become `ACTIVE` and backfill history keys on existing report items. Existing report IDs remain directly readable. Verify indexed history lists old and new reports, submit more than two jobs, and confirm all accepted IDs reach a terminal status. To verify recovery, interrupt the owning pod during a running investigation and poll the same ID for completion after lease expiry. The recovered report includes an **Investigation resumed** step.
+
+For rollback, pause submissions and let accepted jobs reach a terminal state before deploying the previous API. Keep both DynamoDB indexes in place so a later rollout can resume indexed operation.

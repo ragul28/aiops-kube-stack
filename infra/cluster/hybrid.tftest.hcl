@@ -10,7 +10,7 @@ variables {
 run "hybrid" {
   command = plan
   assert {
-    condition     = aws_eks_node_group.pool["gpu"].capacity_type == "SPOT" && aws_eks_node_group.pool["gpu"].ami_type == "AL2023_x86_64_NVIDIA" && length(aws_eks_node_group.pool["gpu"].taint) == 1 && aws_eks_node_group.pool["cpu"].capacity_type == "ON_DEMAND"
+    condition     = aws_eks_node_group.secure["gpu"].capacity_type == "SPOT" && aws_eks_node_group.secure["gpu"].ami_type == "AL2023_x86_64_NVIDIA" && length(aws_eks_node_group.secure["gpu"].taint) == 1 && aws_eks_node_group.secure["cpu"].capacity_type == "ON_DEMAND"
     error_message = "Expected isolated NVIDIA Spot and On-Demand CPU pools."
   }
 }
@@ -18,7 +18,7 @@ run "cpu_only" {
   command = plan
   variables { gpu = false }
   assert {
-    condition     = (length(aws_eks_node_group.pool) == 1 && contains(keys(aws_eks_node_group.pool), "cpu"))
+    condition     = (length(aws_eks_node_group.secure) == 1 && contains(keys(aws_eks_node_group.secure), "cpu"))
     error_message = "Disabling Spot must retain the CPU pool."
   }
 }
@@ -32,7 +32,7 @@ run "sentinel_gpu" {
   command = plan
   variables { sentinel = true }
   assert {
-    condition     = alltrue([for type in aws_eks_node_group.pool["gpu"].instance_types : startswith(type, "g6e.")]) && aws_eks_node_group.pool["gpu"].disk_size >= 120
+    condition     = alltrue([for type in aws_eks_node_group.secure["gpu"].instance_types : startswith(type, "g6e.")]) && one(aws_launch_template.worker["gpu"].block_device_mappings).ebs[0].volume_size >= 120 && alltrue([for lt in aws_launch_template.worker : one(lt.block_device_mappings).ebs[0].encrypted])
     error_message = "Sentinel requires GPU memory for Nemotron and room for weights."
   }
   assert {

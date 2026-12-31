@@ -1,42 +1,8 @@
-name: Verify demo
+name: Verify infrastructure
 on: [push, pull_request, workflow_dispatch]
 permissions:
   contents: read
 jobs:
-  verify:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: azure/setup-helm@v4
-      - run: make check image
-      - name: Smoke test container
-        run: |
-          docker run -d --name demo --read-only -p 127.0.0.1:8080:8080 localhost/demand:demo
-          trap 'docker rm -f demo' EXIT
-          curl --retry 10 --retry-all-errors --retry-delay 1 --max-time 5 -fsS localhost:8080/health
-          curl -fsS localhost:8080/predict -d '{"rps":100}' | jq -e '.workers == 7'
-      - uses: helm/kind-action@v1
-        with:
-          cluster_name: demand-ci
-      - name: Verify release in disposable Kubernetes
-        run: |
-          kind load docker-image localhost/demand:demo --name demand-ci
-          helm install demand chart -n demo --create-namespace --wait --timeout 3m
-          kubectl -n demo port-forward svc/demand 18080:80 &
-          forward=$!
-          trap 'kill "$forward" || true' EXIT
-          curl --retry 10 --retry-all-errors --retry-delay 1 --max-time 5 -fsS localhost:18080/health
-          curl -fsS localhost:18080/predict -d '{"rps":100}' | jq -e '.workers == 7'
-      - name: Export tested image
-        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-        run: docker save -o demand.tar localhost/demand:demo
-      - uses: actions/upload-artifact@v4
-        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-        with:
-          name: demand-${{ github.sha }}
-          path: demand.tar
-          retention-days: 3
-          if-no-files-found: error
   terraform:
     runs-on: ubuntu-latest
     steps:
@@ -45,4 +11,4 @@ jobs:
         with:
           terraform_version: 1.14.4
           terraform_wrapper: false
-      - run: make check-infra
+      - run: python3 -m unittest -v test_regions && make check-infra

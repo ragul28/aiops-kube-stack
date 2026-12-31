@@ -1,3 +1,0 @@
-- [x] R7 Format, validate and review the AWS plan.
-- [x] R8 Validate releases and exercise the prediction and GPU checks.
-- [ ] R7/R8 Verify a full Terraform create and destroy cycle.

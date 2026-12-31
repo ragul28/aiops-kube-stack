@@ -46,6 +46,27 @@ resource "aws_dynamodb_table" "investigations" {
   name         = "${var.name}-investigations"
   billing_mode = "PAY_PER_REQUEST"
   hash_key     = "id"
+  point_in_time_recovery { enabled = true }
+  dynamic "attribute" {
+    for_each = toset(["history_partition", "history_order", "queue_partition", "available_at"])
+    content {
+      name = attribute.value
+      type = attribute.value == "available_at" ? "N" : "S"
+    }
+  }
+  global_secondary_index {
+    name               = "investigation-history"
+    hash_key           = "history_partition"
+    range_key          = "history_order"
+    projection_type    = "INCLUDE"
+    non_key_attributes = ["report"]
+  }
+  global_secondary_index {
+    name            = "investigation-queue"
+    hash_key        = "queue_partition"
+    range_key       = "available_at"
+    projection_type = "KEYS_ONLY"
+  }
 
   attribute {
     name = "id"
@@ -57,7 +78,7 @@ resource "aws_eks_addon" "pod_identity" {
   count        = var.sentinel ? 1 : 0
   cluster_name = aws_eks_cluster.main.name
   addon_name   = "eks-pod-identity-agent"
-  depends_on   = [aws_eks_node_group.pool["cpu"]]
+  depends_on   = [aws_eks_node_group.secure]
 }
 
 resource "aws_iam_role" "sentinel" {
@@ -99,8 +120,13 @@ resource "aws_iam_role_policy" "sentinel" {
       },
       {
         Effect   = "Allow"
-        Action   = ["dynamodb:PutItem", "dynamodb:GetItem", "dynamodb:Scan"]
+        Action   = ["dynamodb:PutItem", "dynamodb:GetItem", "dynamodb:UpdateItem"]
         Resource = aws_dynamodb_table.investigations[count.index].arn
+      },
+      {
+        Effect   = "Allow"
+        Action   = "dynamodb:Query"
+        Resource = "${aws_dynamodb_table.investigations[count.index].arn}/index/investigation-*"
       }
     ]
   })

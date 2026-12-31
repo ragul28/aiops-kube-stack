@@ -25,13 +25,7 @@ sentinel_delivery_identity() {
 }
 
 sentinel_init() {
-  local root
-  for root in cluster delivery gitops; do
-    local key="$root"
-    if [[ "$root" == cluster ]]; then key=aws; fi
-    terraform -chdir="infra/$root" init -reconfigure -lockfile=readonly \
-      -backend-config="path=$STATE_DIR/$key.tfstate" || return 1
-  done
+  bash scripts/sentinel-state.sh init "$@"
 }
 
 sentinel_connect() {
