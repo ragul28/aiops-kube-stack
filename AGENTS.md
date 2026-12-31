@@ -1,0 +1,2 @@
+# Working in this repo
+Read .specify/memory/constitution.md and the relevant specs/ folder first. For new features write spec.md with measurable outcomes, plan.md with design decisions and tasks.md with checks. Clarify ambiguous or costly changes. Keep diffs focused. Update docs/ alongside behavior. Run make check and report skipped checks. Never commit credentials or run cloud mutations without authorization.

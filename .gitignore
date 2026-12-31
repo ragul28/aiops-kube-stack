@@ -1,0 +1,7 @@
+__pycache__/
+model.json
+.env*
+*.pem
+.aws/
+sandbox-regions.jsonl
+/SESSION.local.md

@@ -1,0 +1,4 @@
+- [x] Simulate artifact selection, publication and deployment.
+- [ ] Verify real Actions run and sandbox deployment.
+- [x] Verify quota merge and partial failure reporting with fixtures.
+- [ ] Compare live regional quotas and usage.
