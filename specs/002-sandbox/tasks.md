@@ -1,5 +1,5 @@
 - [x] Simulate artifact selection, publication and deployment.
 - [x] Verify [Actions build and artifact upload](https://github.com/ragul28/aiops-kube-stack/actions/runs/52919159335).
-- [ ] Verify sandbox deployment.
+- [x] Verify [sandbox deployment](../../docs/verification.md).
 - [x] Verify quota merge and partial failure reporting with fixtures.
 - [x] Compare live regional EKS and standard EC2 quotas with cluster, instance and reservation counts. Inventory private ECR repositories.

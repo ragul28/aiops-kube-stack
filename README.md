@@ -5,3 +5,5 @@ Estimate worker count from requests per second using a synthetic regression mode
 Review the [requirements](specs/001-prediction/spec.md), [design](specs/001-prediction/plan.md) and [verification status](specs/001-prediction/tasks.md).
 
 [Provision the hybrid EKS sandbox with Terraform](docs/terraform.md)
+
+[Review the live sandbox test results](docs/verification.md)

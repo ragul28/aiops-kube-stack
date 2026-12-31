@@ -5,4 +5,4 @@
 - [x] R3 Write image definition, lint chart and render manifests.
 - [x] R4 Simulate ECR publication, Helm deployment and failure paths. Document rollback and cleanup.
 - [x] R3 Build and smoke-test the container over TCP and in kind. [Actions evidence](https://github.com/ragul28/aiops-kube-stack/actions/runs/52919159335).
-- [ ] R4 Publish to ECR and verify live rollout on an authorized AWS cluster.
+- [x] R4 Publish to ECR and verify live rollout on an authorized AWS cluster.
