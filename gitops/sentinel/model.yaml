@@ -37,10 +37,14 @@ spec:
             - --max-model-len
             - "8192"
             - --max-num-seqs
-            - "2"
+            - "32"
+            - --max-num-batched-tokens
+            - "8192"
             - --gpu-memory-utilization
-            - "0.88"
-            - --enforce-eager
+            - "0.90"
+            - --async-scheduling
+            - --compilation-config
+            - '{"cudagraph_mode":"PIECEWISE","cudagraph_capture_sizes":[1,2,4,8,16,32]}'
             - --moe-backend
             - marlin
             - --reasoning-parser
